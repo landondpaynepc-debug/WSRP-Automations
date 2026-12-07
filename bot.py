@@ -131,6 +131,10 @@ class CastSessionVote(discord.ui.Button):
 
 def announcement_view(command, role=None, voters=()):
     card = discord.ui.Container(accent_colour=0xC32231 if command == ".ssd" else None)
+    card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
+        SESSION_ART[command], description="WSRP Server Vote" if command == ".ssv" else "WSRP Server Shutdown"
+    )))
+    card.add_item(discord.ui.Separator())
     if command == ".ssd":
         card.add_item(discord.ui.TextDisplay("**🚫 Session Shutdown**\nThe server is shut down. Do not join until the next session."))
     else:
@@ -143,10 +147,6 @@ def announcement_view(command, role=None, voters=()):
                               custom_id=VOTE_STATE + "".join(voters)),
             CastSessionVote(closed=len(voters) >= VOTE_GOAL),
         ))
-    card.add_item(discord.ui.Separator())
-    card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-        SESSION_ART[command], description="WSRP Server Vote" if command == ".ssv" else "WSRP Server Shutdown"
-    )))
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(card)
     return view
