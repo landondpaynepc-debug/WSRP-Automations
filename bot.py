@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import discord
+from aiohttp import web
 
 GUILD = 1579407108598669435
 DESTINATION = 1579419232490360996
@@ -177,6 +178,35 @@ class TicketControls(discord.ui.View):
 
 
 class WSRP(discord.Client):
+    health_runner = None
+
+    async def health(self, request):
+        ready = self.is_ready() and self.get_guild(GUILD) is not None
+        return web.Response(text="ready\n" if ready else "unavailable\n", status=200 if ready else 503)
+
+    async def on_ready(self):
+        guild = self.get_guild(GUILD)
+        if guild is None:
+            log.warning("Discord connected, but the bot cannot see WSRP guild %s", GUILD)
+        else:
+            logging.getLogger("discord.client").info("WSRP ready in guild %s", guild.id)
+        if os.getenv("RENDER") and self.health_runner is None:
+            app = web.Application()
+            app.router.add_get("/healthz", self.health)
+            runner = web.AppRunner(app, access_log=None)
+            await runner.setup()
+            try:
+                await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "10000"))).start()
+            except Exception:
+                await runner.cleanup()
+                raise
+            self.health_runner = runner
+
+    async def close(self):
+        if self.health_runner is not None:
+            await self.health_runner.cleanup()
+        await super().close()
+
     async def setup_hook(self):
         self.add_view(Assistance())
         self.add_view(TicketControls())
