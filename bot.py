@@ -32,26 +32,81 @@ def is_staff(member, role_ids):
     return member.guild_permissions.administrator or any(r.id in role_ids for r in member.roles)
 
 
+MENU_ID = "wsrp:assistance:team:v1"
+BUTTON_PREFIX = "wsrp:assistance:open:v2:"
+ICONS = {"general": "✉️", "management": "📋", "ownership": "🛡️"}
+FOOTER = BANNER.with_name("support-footer.png")
+
+
+class SupportButton(discord.ui.Button):
+    def __init__(self, key):
+        super().__init__(style=discord.ButtonStyle.secondary, emoji=ICONS[key],
+                         custom_id=BUTTON_PREFIX + key)
+        self.team = key
+
+    async def callback(self, interaction):
+        if interaction.guild_id == GUILD:
+            await interaction.response.send_modal(Request(self.team))
+
+
 class Assistance(discord.ui.LayoutView):
     def __init__(self):
         super().__init__(timeout=None)
-        menu = discord.ui.Select(
-            custom_id="wsrp:assistance:team:v1", placeholder="Choose a support team",
-            options=[discord.SelectOption(label=name, value=key, description=desc)
-                     for key, (name, _, desc) in TEAMS.items()],
+        card = discord.ui.Container(
+            discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://assistance.webp", description="Wisconsin State Roleplay Assistance")),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay("**How can we assist you?**\nChoose the team that handles your request. The button beside each team opens a private ticket form."),
         )
+        for key, (name, _, description) in TEAMS.items():
+            card.add_item(discord.ui.Section(discord.ui.TextDisplay(f"**{name}**\n{description}"),
+                                             accessory=SupportButton(key)))
+            if key != "ownership":
+                card.add_item(discord.ui.Separator())
+        card.add_item(discord.ui.TextDisplay("-# A transcript is saved when your ticket closes. Staff may review it for moderation and support quality."))
+        card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://support-footer.png", description="Wisconsin State Roleplay • Member Services")))
+        self.add_item(card)
+
+
+def assistance_files():
+    return [discord.File(BANNER), discord.File(FOOTER)]
+
+
+def panel_version(message):
+    def buttons(components):
+        for component in components:
+            if isinstance(component, dict):
+                yield component.get("custom_id", "")
+                yield from buttons(component.get("components", []))
+                yield from buttons([component.get("accessory")])
+    ids = set(buttons([component.to_dict() for component in message.components]))
+    if BUTTON_PREFIX + "general" in ids:
+        return 2
+    return 1 if MENU_ID in ids else 0
+
+
+async def refresh_panel(message):
+    await message.edit(view=Assistance(), attachments=assistance_files(), allowed_mentions=NO_PINGS)
+    logging.getLogger("discord.client").info("WSRP assistance panel refreshed in channel %s", message.channel.id)
+
+
+class LegacyAssistance(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        menu = discord.ui.Select(custom_id=MENU_ID, options=[discord.SelectOption(label=name, value=key)
+                                 for key, (name, _, _) in TEAMS.items()])
         async def select(interaction):
             key = interaction.data["values"][0]
             if interaction.guild_id == GUILD and key in TEAMS:
                 await interaction.response.send_modal(Request(key))
+                await refresh_panel(interaction.message)
         menu.callback = select
-        self.add_item(discord.ui.Container(
-            discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://assistance.webp", description="Wisconsin State Roleplay Assistance")),
-            discord.ui.TextDisplay("## Member Assistance\nChoose the team that can help with your request. Your description will be shared in a private ticket."),
-            discord.ui.Separator(),
-            discord.ui.TextDisplay("\n\n".join(f"**{name}**\n{desc}" for name, _, desc in TEAMS.values())),
-            discord.ui.ActionRow(menu),
-        ))
+        self.add_item(menu)
+
+
+async def find_panel(channel, bot_id):
+    async for message in channel.history(limit=100):
+        if message.author.id == bot_id and panel_version(message):
+            return message
 
 
 class Request(discord.ui.Modal):
@@ -218,6 +273,7 @@ class TicketControls(discord.ui.View):
 
 class WSRP(discord.Client):
     health_runner = None
+    checked_assistance = False
 
     async def health(self, request):
         ready = self.is_ready() and self.get_guild(GUILD) is not None
@@ -241,6 +297,20 @@ class WSRP(discord.Client):
                 raise
             self.health_runner = runner
 
+        if guild and not self.checked_assistance:
+            self.checked_assistance = True
+            for channel in guild.text_channels:
+                if not any(word in channel.name.lower() for word in ("assist", "support")) or (channel.topic or "").startswith("wsrp-ticket/"):
+                    continue
+                try:
+                    existing = await find_panel(channel, self.user.id)
+                    if existing and panel_version(existing) == 1:
+                        await refresh_panel(existing)
+                except discord.Forbidden:
+                    continue
+                except discord.HTTPException:
+                    log.exception("Could not refresh assistance channel %s", channel.id)
+
     async def close(self):
         if self.health_runner is not None:
             await self.health_runner.cleanup()
@@ -248,6 +318,7 @@ class WSRP(discord.Client):
 
     async def setup_hook(self):
         self.add_view(Assistance())
+        self.add_view(LegacyAssistance())
         self.add_view(VerificationPanel())
         self.add_view(TicketControls())
 
@@ -266,7 +337,14 @@ class WSRP(discord.Client):
             await message.delete()
         except (discord.Forbidden, discord.NotFound):
             pass
-        await message.channel.send(view=Assistance(), file=discord.File(BANNER, filename="assistance.webp"))
+        try:
+            existing = await find_panel(message.channel, self.user.id)
+        except discord.Forbidden:
+            existing = None
+        if existing:
+            await refresh_panel(existing)
+        else:
+            await message.channel.send(view=Assistance(), files=assistance_files(), allowed_mentions=NO_PINGS)
 
     async def on_member_join(self, member):
         if member.guild.id != GUILD or member.bot:
