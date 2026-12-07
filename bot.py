@@ -165,23 +165,42 @@ def session_view(data):
         row.add_item(discord.ui.Button(label="Quick-Join", disabled=True))
     row.add_item(SessionAlerts())
     card.add_item(row)
-    card.add_item(discord.ui.Separator())
-    card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://support-footer.png",
-                                                                   description="WSRP Member Services")))
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(card)
     return view
 
 
 async def edit_session(message, data):
-    footer = next((f for f in message.attachments if f.filename == FOOTER.name), None)
-    return await message.edit(view=session_view(data), attachments=[footer or discord.File(FOOTER)])
+    return await message.edit(view=session_view(data), attachments=[])
 
 
-async def find_session(channel, bot_id):
-    async for post in channel.history(limit=75):
-        if post.author.id == bot_id and any(SESSION_ALERTS in json.dumps(c.to_dict()) for c in post.components):
-            return post
+async def sync_session(channel, bot_id, *, publish=False):
+    async with publish_lock:
+        posts = []
+        async for post in channel.history(limit=None, oldest_first=False):
+            if post.author.id == bot_id and any(
+                SESSION_ALERTS in json.dumps(component.to_dict()) for component in post.components
+            ):
+                posts.append(post)
+        if not posts and not publish:
+            return
+        data = await server_snapshot()
+        if posts:
+            current = await edit_session(posts[0], data)
+        else:
+            current = await channel.send(view=session_view(data), allowed_mentions=NO_PINGS)
+        tracked_sessions[current.id] = current
+        removed = 0
+        for duplicate in posts[1:]:
+            tracked_sessions.pop(duplicate.id, None)
+            try:
+                await duplicate.delete()
+                removed += 1
+            except discord.NotFound:
+                continue
+        logging.getLogger("discord.client").info(
+            "WSRP session panel synced in %s; removed %s older copies", channel.id, removed
+        )
 
 
 def is_staff(member, role_ids):
@@ -620,11 +639,9 @@ class WSRP(discord.Client):
             for channel in guild.text_channels:
                 if "session" in channel.name.lower():
                     try:
-                        post = await find_session(channel, self.user.id)
-                        if post:
-                            tracked_sessions[post.id] = post
+                        await sync_session(channel, self.user.id)
                     except discord.HTTPException:
-                        continue
+                        log.warning("Could not reconcile session panels in %s", channel.id)
         first = True
         while not self.is_closed():
             if first or tracked_sessions:
@@ -676,18 +693,10 @@ class WSRP(discord.Client):
                     await message.delete()
                 except discord.HTTPException:
                     pass
-                async with publish_lock:
-                    data = await server_snapshot()
-                    try:
-                        existing = await find_session(message.channel, self.user.id)
-                    except discord.Forbidden:
-                        existing = None
-                    if existing:
-                        post = await edit_session(existing, data)
-                    else:
-                        post = await message.channel.send(view=session_view(data), file=discord.File(FOOTER),
-                                                          allowed_mentions=NO_PINGS)
-                    tracked_sessions[post.id] = post
+                try:
+                    await sync_session(message.channel, self.user.id, publish=True)
+                except discord.Forbidden:
+                    log.warning("Missing permission to reconcile session panels in %s", message.channel.id)
             return
         if command != ".assistance":
             return
