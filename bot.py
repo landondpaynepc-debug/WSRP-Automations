@@ -87,7 +87,11 @@ async def server_snapshot():
         return data
 
 
+SESSION_CHANNEL = 1579409279394521178
+session_mode = None
+last_vote_channel = None
 SESSION_ART = {
+    ".ssu": "https://cdn.discordapp.com/attachments/1579409279394521178/1579647155491307661/WSRP_Server_Start_Up.png",
     ".ssd": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137933512864/WSRP_SSD.png",
     ".ssv": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137375674389/WSRP_Server_Vote.png",
 }
@@ -95,6 +99,11 @@ VOTE_PING_ROLES = (1579408438579044412, 1579424813817135184)
 VOTE_GOAL = 13
 VOTE_STATE = "votes:"
 vote_lock = asyncio.Lock()
+
+
+def vote_token(post_id, member_id):
+    digest = hashlib.sha256(f"{post_id}/{member_id}".encode()).digest()
+    return base64.urlsafe_b64encode(digest).decode()[:7]
 
 
 class CastSessionVote(discord.ui.Button):
@@ -113,12 +122,12 @@ class CastSessionVote(discord.ui.Button):
                 # Seven-character per-poll fingerprints keep the ballot in Discord across restarts.
                 state = counter.custom_id[len(VOTE_STATE):]
                 voters = [state[i:i+7] for i in range(0, len(state), 7)]
-                digest = hashlib.sha256(f"{post.id}/{interaction.user.id}".encode()).digest()
-                token = base64.urlsafe_b64encode(digest).decode()[:7]
+                button = next(item for item in view.walk_children() if getattr(item, "custom_id", None) == self.custom_id)
+                token = vote_token(post.id, interaction.user.id)
                 if token in voters:
                     result = "You’ve already voted for this session."
-                elif len(voters) >= VOTE_GOAL:
-                    result = "This vote has already reached its goal."
+                elif button.disabled or len(voters) >= VOTE_GOAL:
+                    result = "This session vote is closed."
                 else:
                     voters.append(token)
                     # Rebuild with live callbacks so voting remains available after each edit.
@@ -129,14 +138,21 @@ class CastSessionVote(discord.ui.Button):
         await interaction.followup.send(result, ephemeral=True)
 
 
-def announcement_view(command, voters=()):
+def announcement_view(command, voters=(), *, member_ids=(), closed=False, shutdown_note=None):
     card = discord.ui.Container(accent_colour=0xC32231 if command == ".ssd" else None)
     card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-        SESSION_ART[command], description="WSRP Server Vote" if command == ".ssv" else "WSRP Server Shutdown"
+        SESSION_ART[command], description={".ssu": "WSRP Server Start Up", ".ssv": "WSRP Server Vote", ".ssd": "WSRP Server Shutdown"}[command]
     )))
     card.add_item(discord.ui.Separator())
     if command == ".ssd":
-        card.add_item(discord.ui.TextDisplay("**🚫 Session Shutdown**\nThe server is shut down. Do not join until the next session."))
+        card.add_item(discord.ui.TextDisplay("**🚫 Session Shutdown**\nThe session is closed. Do not join until the next session."))
+        if shutdown_note:
+            card.add_item(discord.ui.TextDisplay(shutdown_note))
+    elif command == ".ssu":
+        pings = ["@here", *(f"<@&{i}>" for i in VOTE_PING_ROLES), *(f"<@{i}>" for i in member_ids)]
+        card.add_item(discord.ui.TextDisplay(" ".join(pings)))
+        card.add_item(discord.ui.Separator())
+        card.add_item(discord.ui.TextDisplay("**🟢 Session Startup**\nWisconsin State Roleplay is now online. Join the ER:LC server to take part in this session."))
     else:
         mentions = " ".join(f"<@&{role_id}>" for role_id in VOTE_PING_ROLES)
         card.add_item(discord.ui.TextDisplay(f"@here {mentions}"))
@@ -145,11 +161,98 @@ def announcement_view(command, voters=()):
         card.add_item(discord.ui.ActionRow(
             discord.ui.Button(label=f"Current Voters: {len(voters)}/{VOTE_GOAL}", disabled=True,
                               custom_id=VOTE_STATE + "".join(voters)),
-            CastSessionVote(closed=len(voters) >= VOTE_GOAL),
+            CastSessionVote(closed=closed or len(voters) >= VOTE_GOAL),
         ))
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(card)
     return view
+
+
+def session_event(post):
+    view = discord.ui.LayoutView.from_message(post, timeout=None)
+    for item in view.walk_children():
+        label = getattr(item, "content", "")
+        if label.startswith("**🟢 Session Startup**"):
+            return ".ssu", []
+        if label.startswith("**🚫 Session Shutdown**"):
+            return ".ssd", []
+        state = getattr(item, "custom_id", "") or ""
+        if state.startswith(VOTE_STATE):
+            raw = state[len(VOTE_STATE):]
+            return ".ssv", [raw[i:i+7] for i in range(0, len(raw), 7)]
+    return None, []
+
+
+async def latest_event(channel, commands, after=None):
+    async for post in channel.history(limit=None, after=after, oldest_first=False):
+        if post.author.id == channel.guild.me.id and post.components:
+            command, voters = session_event(post)
+            if command in commands:
+                return post, command, voters
+    return None, None, []
+
+
+async def shutdown_game():
+    key = os.getenv("ERLC_API_KEY")
+    if not key:
+        return "Staff: the ER:LC key is missing. Player removal could not be confirmed."
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as client:
+            async with client.post("https://api.erlc.gg/v2/server/command", headers={"Server-Key": key},
+                                   json={"command": ":shutdown"}, allow_redirects=False) as response:
+                if 200 <= response.status < 300:
+                    return None
+                try:
+                    payload = await response.json(content_type=None)
+                except ValueError:
+                    payload = {}
+                code = payload.get("code") if isinstance(payload, dict) else None
+                if code == 3002:
+                    return None
+                return f"Staff: ER:LC returned HTTP {response.status} (code {code}). Player removal could not be confirmed."
+    except (aiohttp.ClientError, TimeoutError):
+        return "Staff: ER:LC did not confirm the shutdown. Check the server before retrying."
+
+
+async def change_session(message, command):
+    global session_mode
+    channel = message.guild.get_channel(SESSION_CHANNEL)
+    async with vote_lock:
+        previous, _, _ = await latest_event(channel, {".ssd", ".ssu"})
+        poll, tokens = None, []
+        sources = [channel, message.channel, last_vote_channel]
+        if last_vote_channel is None and command == ".ssu":
+            # Recover votes posted outside the sessions channel before a process restart.
+            sources.extend(c for c in message.guild.text_channels
+                           if c.last_message_id and (previous is None or c.last_message_id > previous.id)
+                           and c.permissions_for(message.guild.me).read_message_history)
+        for source in dict.fromkeys(c for c in sources if c):
+            cutoff = poll or previous
+            if cutoff and source.last_message_id and source.last_message_id <= cutoff.id:
+                continue
+            try:
+                found, _, marks = await latest_event(source, {".ssv"}, after=cutoff)
+            except discord.Forbidden:
+                continue
+            if found and (poll is None or found.id > poll.id):
+                poll, tokens = found, marks
+        ids = []
+        if command == ".ssu" and tokens:
+            if not message.guild.chunked:
+                await message.guild.chunk(cache=True)
+            ids = [m.id for m in message.guild.members if vote_token(poll.id, m.id) in tokens]
+        note = await shutdown_game() if command == ".ssd" else None
+        allowed = discord.AllowedMentions(everyone=True, replied_user=False, users=[discord.Object(id=i) for i in ids],
+                                          roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
+        await channel.send(view=announcement_view(command, member_ids=ids, shutdown_note=note),
+                           nonce=message.id, allowed_mentions=allowed if command == ".ssu" else NO_PINGS)
+        session_mode = command
+        if poll:
+            try:
+                await poll.edit(view=announcement_view(".ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
+            except discord.HTTPException:
+                log.warning("Could not close session vote %s", poll.id)
+    await sync_session(channel, message.guild.me.id)
 
 
 class SessionRefresh(discord.ui.Button):
@@ -196,6 +299,8 @@ class SessionAlerts(discord.ui.Button):
 def session_view(data):
     count = data.get("CurrentPlayers")
     status = "Unavailable" if count is None else ("Online" if count else "Offline")
+    if session_mode:
+        status = "Online" if session_mode == ".ssu" else "Offline"
     code = data.get("JoinKey")
     owner = data.get("OwnerId")
     owner_label = data.get("OwnerName") or owner or "Unavailable"
@@ -205,7 +310,7 @@ def session_view(data):
                                        "Server Moderator", "Server Helper"} for p in players
                if isinstance(p, dict)) if isinstance(players, list) else "—"
     card = discord.ui.Container()
-    banner = os.getenv("SESSION_BANNER_URL")
+    banner = SESSION_ART.get(session_mode) or os.getenv("SESSION_BANNER_URL")
     if banner:
         card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(banner, description="WSRP Sessions")))
     card.add_item(discord.ui.Separator())
@@ -226,7 +331,7 @@ def session_view(data):
                                          accessory=discord.ui.Button(label=str(value), disabled=True)))
     card.add_item(discord.ui.Separator())
     row = discord.ui.ActionRow(SessionRefresh(status))
-    if code:
+    if code and session_mode != ".ssd":
         row.add_item(discord.ui.Button(label="Quick-Join", url="https://policeroleplay.community/join/" + quote(str(code), safe="")))
     else:
         row.add_item(discord.ui.Button(label="Quick-Join", disabled=True))
@@ -710,6 +815,11 @@ class WSRP(discord.Client):
         await self.wait_until_ready()
         guild = self.get_guild(GUILD)
         if guild:
+            global session_mode
+            hub = guild.get_channel(SESSION_CHANNEL)
+            if hub:
+                async with vote_lock:
+                    _, session_mode, _ = await latest_event(hub, {".ssu", ".ssd"})
             for channel in guild.text_channels:
                 if "session" in channel.name.lower():
                     try:
@@ -767,6 +877,22 @@ class WSRP(discord.Client):
         if command in SESSION_ART:
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return
+            if command in (".ssu", ".ssd"):
+                try:
+                    await message.delete()
+                except discord.NotFound:
+                    return
+                except discord.Forbidden:
+                    pass
+                try:
+                    await change_session(message, command)
+                except discord.HTTPException:
+                    log.exception("Could not finish session transition %s", command)
+                    await message.channel.send("Staff: I couldn’t finish updating the session. Check the sessions channel and ER:LC server before retrying.",
+                                               allowed_mentions=NO_PINGS, delete_after=30)
+                return
+            global last_vote_channel
+            last_vote_channel = message.channel
             mentions = NO_PINGS
             if command == ".ssv":
                 mentions = discord.AllowedMentions(everyone=True, users=False, replied_user=False,
