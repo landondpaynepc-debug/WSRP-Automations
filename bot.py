@@ -174,21 +174,26 @@ async def edit_session(message, data):
     return await message.edit(view=session_view(data), attachments=[])
 
 
-async def sync_session(channel, bot_id, *, publish=False):
+async def sync_session(channel, bot_id, *, command_id=None, after=None):
     async with publish_lock:
         posts = []
-        async for post in channel.history(limit=None, oldest_first=False):
+        async for post in channel.history(limit=None, oldest_first=False, after=after):
             if post.author.id == bot_id and any(
                 SESSION_ALERTS in json.dumps(component.to_dict()) for component in post.components
             ):
                 posts.append(post)
-        if not posts and not publish:
+        if not posts and command_id is None:
+            if after is not None:
+                tracked_sessions.pop(after.id + 1, None)
             return
         data = await server_snapshot()
         if posts:
             current = await edit_session(posts[0], data)
         else:
-            current = await channel.send(view=session_view(data), allowed_mentions=NO_PINGS)
+            if not channel.permissions_for(channel.guild.me).read_message_history:
+                log.warning("Read Message History is required in %s to publish a single session panel", channel.id)
+                return
+            current = await channel.send(view=session_view(data), allowed_mentions=NO_PINGS, nonce=command_id)
         tracked_sessions[current.id] = current
         removed = 0
         for duplicate in posts[1:]:
@@ -198,9 +203,11 @@ async def sync_session(channel, bot_id, *, publish=False):
                 removed += 1
             except discord.NotFound:
                 continue
-        logging.getLogger("discord.client").info(
-            "WSRP session panel synced in %s; removed %s older copies", channel.id, removed
-        )
+        if after is None or removed:
+            logging.getLogger("discord.client").info(
+                "WSRP session panel %s in %s: matched=%s, removed=%s, containers=%s",
+                current.id, channel.id, len(posts), removed, len(current.components)
+            )
 
 
 def is_staff(member, role_ids):
@@ -652,7 +659,7 @@ class WSRP(discord.Client):
                     first = False
                 for post in list(tracked_sessions.values()):
                     try:
-                        tracked_sessions[post.id] = await edit_session(post, data)
+                        await sync_session(post.channel, self.user.id, after=discord.Object(id=post.id - 1))
                     except (discord.NotFound, discord.Forbidden):
                         tracked_sessions.pop(post.id, None)
                     except discord.HTTPException:
@@ -694,7 +701,7 @@ class WSRP(discord.Client):
                 except discord.HTTPException:
                     pass
                 try:
-                    await sync_session(message.channel, self.user.id, publish=True)
+                    await sync_session(message.channel, self.user.id, command_id=message.id)
                 except discord.Forbidden:
                     log.warning("Missing permission to reconcile session panels in %s", message.channel.id)
             return
