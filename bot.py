@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import hashlib
 import time
 from urllib.parse import quote
 
@@ -83,6 +85,71 @@ async def server_snapshot():
         data.update(identity)
         session_cache = data
         return data
+
+
+SESSION_ART = {
+    ".ssd": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137933512864/WSRP_SSD.png",
+    ".ssv": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137375674389/WSRP_Server_Vote.png",
+}
+VOTE_GOAL = 13
+VOTE_STATE = "votes:"
+vote_lock = asyncio.Lock()
+
+
+class CastSessionVote(discord.ui.Button):
+    def __init__(self, closed=False):
+        super().__init__(label="Vote for Session", style=discord.ButtonStyle.primary,
+                         custom_id="wsrp:session:cast:v1", disabled=closed)
+
+    async def callback(self, interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            async with vote_lock:
+                post = await interaction.channel.fetch_message(interaction.message.id)
+                view = discord.ui.LayoutView.from_message(post, timeout=None)
+                counter = next(item for item in view.walk_children() if isinstance(item, discord.ui.Button)
+                               and (item.custom_id or "").startswith(VOTE_STATE))
+                # Seven-character per-poll fingerprints keep the ballot in Discord across restarts.
+                state = counter.custom_id[len(VOTE_STATE):]
+                voters = [state[i:i+7] for i in range(0, len(state), 7)]
+                digest = hashlib.sha256(f"{post.id}/{interaction.user.id}".encode()).digest()
+                token = base64.urlsafe_b64encode(digest).decode()[:7]
+                if token in voters:
+                    result = "You’ve already voted for this session."
+                elif len(voters) >= VOTE_GOAL:
+                    result = "This vote has already reached its goal."
+                else:
+                    voters.append(token)
+                    # Rebuild with live callbacks so voting remains available after each edit.
+                    role = discord.utils.get(interaction.guild.roles, name="Session Notifications")
+                    await post.edit(view=announcement_view(".ssv", role, voters), allowed_mentions=NO_PINGS)
+                    result = f"Your vote is in. {len(voters)}/{VOTE_GOAL} members plan to join."
+        except (discord.HTTPException, StopIteration):
+            result = "I couldn’t update that vote. Please try again."
+        await interaction.followup.send(result, ephemeral=True)
+
+
+def announcement_view(command, role=None, voters=()):
+    card = discord.ui.Container(accent_colour=0xC32231 if command == ".ssd" else None)
+    if command == ".ssd":
+        card.add_item(discord.ui.TextDisplay("**🚫 Session Shutdown**\nThe server is shut down. Do not join until the next session."))
+    else:
+        if role:
+            card.add_item(discord.ui.TextDisplay(role.mention))
+            card.add_item(discord.ui.Separator())
+        card.add_item(discord.ui.TextDisplay("**🎮 Session Vote**\nA session vote has begun. Only vote if you plan on joining."))
+        card.add_item(discord.ui.ActionRow(
+            discord.ui.Button(label=f"Current Voters: {len(voters)}/{VOTE_GOAL}", disabled=True,
+                              custom_id=VOTE_STATE + "".join(voters)),
+            CastSessionVote(closed=len(voters) >= VOTE_GOAL),
+        ))
+    card.add_item(discord.ui.Separator())
+    card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
+        SESSION_ART[command], description="WSRP Server Vote" if command == ".ssv" else "WSRP Server Shutdown"
+    )))
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(card)
+    return view
 
 
 class SessionRefresh(discord.ui.Button):
@@ -676,6 +743,7 @@ class WSRP(discord.Client):
     async def setup_hook(self):
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
+        session_controls.add_item(CastSessionVote())
         session_controls.add_item(SessionRefresh())
         session_controls.add_item(SessionAlerts())
         self.add_view(session_controls)
@@ -693,6 +761,17 @@ class WSRP(discord.Client):
             return
         if command in (".verify", ".verify lock"):
             await verification_command(message)
+            return
+        if command in SESSION_ART:
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            role = discord.utils.get(message.guild.roles, name="Session Notifications") if command == ".ssv" else None
+            mentions = discord.AllowedMentions(everyone=False, users=False, roles=[role] if role else False)
+            await message.channel.send(view=announcement_view(command, role), nonce=message.id, allowed_mentions=mentions)
+            try:
+                await message.delete()
+            except discord.HTTPException:
+                pass
             return
         if command == ".sessioninfo":
             if is_staff(message.author, {team[1] for team in TEAMS.values()}):
