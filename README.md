@@ -19,11 +19,18 @@ Post `.assistance` in the channel where members should see the panel. Staff, Man
 | Management Support | 1579407244787982388 |
 | Ownership Support | 1579407241818415246 |
 | Welcome channel | 1579409676154576971 |
-| Member role on join | 1579408439187349544 |
+| Verified role | 1579408439187349544 |
+| Unverified role on join | 1579424549923987496 |
 | Transcript channel | 1579420315329765376 |
 
 When the ticket destination is a category, private ticket channels appear beneath it. For a text destination, the bot posts a link there and creates the private channel in the same category. The requester, assigned team, bot and Discord administrators can view the conversation.
 
 The assigned team or an administrator can select **Close ticket** and confirm. The bot uploads a chronological JSON Lines transcript with timestamps, authors, messages, embeds and attachment references before deleting the ticket channel. Attachment links are recorded, and file contents are not archived.
 
-On a human member’s join, the bot assigns the member role and posts a personalized welcome message in the welcome channel.
+New members receive the unverified role. After they prove ownership of a Roblox account, the bot sets their nickname to the Roblox username, adds the verified role, and removes the unverified role. Discord exempts the server owner from nickname changes.
+
+## Verification
+
+Grant Manage Nicknames and place the bot above the join role, verified role, and members it needs to rename. Run `.verify` as an administrator or member with Manage Server in a dedicated verification text channel. The newest panel channel becomes the verification entrance. Members enter their Roblox username and prove ownership by adding the temporary code to their public About section. The bot creates a private `wsrp-verification-records` channel for durable links. Keep that channel and its records when redeploying.
+
+Administrators can run `.verify lock` to restrict existing public channels and categories. Synced channels inherit their category, private channels retain their audience, and the verification entrance remains accessible. Run again for new unsynced public channels. Members who already held the verified role before this rollout keep it, and can link Roblox through the panel. Tickets display public Roblox details for linked members; unlinked members can still request support.

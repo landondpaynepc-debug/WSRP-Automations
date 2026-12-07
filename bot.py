@@ -2,16 +2,20 @@ import io
 import json
 import logging
 import os
+import re
+from datetime import datetime
 from pathlib import Path
 
 import discord
 from aiohttp import web
 
+from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command
+
 GUILD = 1579407108598669435
 DESTINATION = 1579419232490360996
 TRANSCRIPTS = 1579420315329765376
 WELCOME = 1579409676154576971
-MEMBER = 1579408439187349544
+MEMBER = NEW_MEMBER
 TEAMS = {
     "general": ("General Support", 1579408438579044412, "Server questions, technical issues, and help getting started."),
     "management": ("Management Support", 1579407244787982388, "Staff concerns and requests that need a manager."),
@@ -86,11 +90,10 @@ class Request(discord.ui.Modal):
                                           guild.me: access, interaction.user: access, role: access},
                 reason=f"{name} request",
             )
-            ticket = discord.Embed(title=name, description=str(self.details), color=0x16418A)
-            ticket.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
             try:
-                await channel.send(f"{role.mention} • Opened by {interaction.user.mention}", embed=ticket,
-                                   view=TicketControls(), allowed_mentions=discord.AllowedMentions(roles=[role]))
+                card = await ticket_card(interaction.user, name, role, str(self.details))
+                await channel.send(view=card, file=discord.File(BANNER, filename="assistance.webp"),
+                                   allowed_mentions=discord.AllowedMentions(roles=[role], users=False, everyone=False))
             except discord.HTTPException:
                 await channel.delete(reason="Could not initialize ticket")
                 raise
@@ -115,6 +118,42 @@ def ticket_team(interaction):
             return TEAMS.get(parts[2])
 
 
+async def ticket_card(member, team, role, request):
+    profile_text = "No verified Roblox account is linked to this Discord member."
+    try:
+        profile = await records.account(member)
+        if profile:
+            try:
+                profile = await roblox("GET", f"/v1/users/{profile['id']}")
+            except VerificationError:
+                pass  # The verified identity snapshot is available while Roblox is offline.
+            joined = int(datetime.fromisoformat(profile["created"].replace("Z", "+00:00")).timestamp())
+            username = discord.utils.escape_markdown(profile["name"])
+            display = discord.utils.escape_markdown(profile["displayName"])
+            profile_text = (f"**Username**  [{username}](https://www.roblox.com/users/{profile['id']}/profile)\n"
+                            f"**Display name**  {display}\n**Roblox ID**  `{profile['id']}`\n"
+                            f"**Account created**  <t:{joined}:D> (<t:{joined}:R>)")
+            about = re.sub(r"WSRP-[a-fA-F0-9]{24}", "", profile.get("description", "")).strip()
+            if about:
+                profile_text += "\n**About**  " + discord.utils.escape_markdown(about[:350])
+    except (discord.HTTPException, VerificationError):
+        log.exception("Could not read verification record for %s", member.id)
+        profile_text = "The verification record is temporarily unavailable."
+    card = discord.ui.LayoutView(timeout=None)
+    close = TicketControls().children[0]
+    card.add_item(discord.ui.Container(
+        discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://assistance.webp", description="Wisconsin State Roleplay Assistance")),
+        discord.ui.TextDisplay(f"## {team}\nOpened by {member.mention} · Assigned to {role.mention}"),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("### Roblox account\n" + profile_text),
+        discord.ui.TextDisplay(f"### Support request\n{discord.utils.escape_markdown(request)}"),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("-# Reply in this channel to follow up. Staff can close the ticket once the request is resolved."),
+        discord.ui.ActionRow(close),
+    ))
+    return card
+
+
 async def archive(channel, destination, closer):
     # JSON lines keep message boundaries, multiline content, and attachment metadata intact.
     buffer = bytearray()
@@ -128,7 +167,7 @@ async def archive(channel, destination, closer):
     buffer.extend(line(dict(ticket=channel.id, topic=channel.topic, closed_by=closer.id)))
     async for msg in channel.history(limit=None, oldest_first=True):
         record = line(dict(id=msg.id, time=msg.created_at.isoformat(), author=str(msg.author), author_id=msg.author.id,
-                           text=msg.content, embeds=[e.to_dict() for e in msg.embeds],
+                           text=msg.content, components=[component.to_dict() for component in msg.components], embeds=[e.to_dict() for e in msg.embeds],
                            attachments=[dict(name=a.filename, url=a.url) for a in msg.attachments]))
         if len(buffer) + len(record) > 7_000_000:
             await upload()
@@ -209,10 +248,17 @@ class WSRP(discord.Client):
 
     async def setup_hook(self):
         self.add_view(Assistance())
+        self.add_view(VerificationPanel())
         self.add_view(TicketControls())
 
     async def on_message(self, message):
-        if message.author.bot or not message.guild or message.guild.id != GUILD or message.content.strip().lower() != ".assistance":
+        if message.author.bot or not message.guild or message.guild.id != GUILD:
+            return
+        command = message.content.strip().lower()
+        if command in (".verify", ".verify lock"):
+            await verification_command(message)
+            return
+        if command != ".assistance":
             return
         if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
             return
@@ -236,7 +282,7 @@ class WSRP(discord.Client):
         channel = member.guild.get_channel(WELCOME)
         if isinstance(channel, discord.TextChannel):
             embed = discord.Embed(title="Welcome to Wisconsin State Roleplay",
-                                  description="We’re glad you’re here. Start with the server rules before joining your first session. If you have a question, choose **General Support** on the Assistance panel.",
+                                  description="We’re glad you’re here. Use the Verification panel to link your Roblox account and unlock the server. Then review the rules before your first session. If you have a question, choose **General Support** on the Assistance panel.",
                                   color=0x16418A)
             embed.set_thumbnail(url=member.display_avatar.url)
             await channel.send(member.mention, embed=embed, allowed_mentions=discord.AllowedMentions(users=[member]))
