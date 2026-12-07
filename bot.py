@@ -1,3 +1,8 @@
+import asyncio
+import time
+from urllib.parse import quote
+
+import aiohttp
 import io
 import json
 import logging
@@ -27,6 +32,124 @@ NO_PINGS = discord.AllowedMentions.none()
 opening = set()
 closing = set()
 log = logging.getLogger("wsrp")
+
+
+SESSION_REFRESH = "wsrp:sessions:refresh:v1"
+SESSION_ALERTS = "wsrp:sessions:alerts:v1"
+session_lock = asyncio.Lock()
+alert_lock = asyncio.Lock()
+session_cache = {}
+next_check = 0.0
+
+
+async def server_snapshot():
+    global next_check, session_cache
+    async with session_lock:
+        now = time.monotonic()
+        if now < next_check:
+            return session_cache
+        next_check = now + 15
+        data = {}
+        key = os.getenv("ERLC_API_KEY")
+        if key:
+            try:
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as client:
+                    async with client.get("https://api.erlc.gg/v2/server",
+                                          params={"Players": "true", "Queue": "true"},
+                                          headers={"Server-Key": key}, allow_redirects=False) as response:
+                        if response.status == 429:
+                            next_check = now + max(15, float(response.headers.get("Retry-After", 60)))
+                        payload = await response.json(content_type=None)
+                        if isinstance(payload, dict):
+                            if response.status == 200 and isinstance(payload.get("CurrentPlayers"), int):
+                                data = payload
+                            elif payload.get("code") == 3002:
+                                data = {"CurrentPlayers": 0, "Players": []}
+            except (aiohttp.ClientError, TimeoutError, ValueError):
+                log.warning("ER:LC session request unavailable")
+        session_cache = data
+        return data
+
+
+class SessionRefresh(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="Refresh", custom_id=SESSION_REFRESH)
+
+    async def callback(self, interaction):
+        await interaction.response.defer()
+        data = await server_snapshot()
+        await interaction.edit_original_response(view=session_view(data))
+
+
+class SessionAlerts(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="Session Notifications", custom_id=SESSION_ALERTS)
+
+    async def callback(self, interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        guild = interaction.guild
+        try:
+            async with alert_lock:
+                role = discord.utils.get(guild.roles, name="Session Notifications")
+                if role is None:
+                    role = await guild.create_role(name="Session Notifications",
+                                                   permissions=discord.Permissions.none(),
+                                                   reason="WSRP session notification opt-in")
+                if role.permissions.value or role.managed or any(
+                    channel.overwrites_for(role).pair()[0].value for channel in guild.channels
+                ):
+                    result = "Staff need to configure a notification-only role first."
+                elif role in interaction.user.roles:
+                    await interaction.user.remove_roles(role, reason="Session notification opt-out")
+                    result = "Session notifications are off."
+                else:
+                    await interaction.user.add_roles(role, reason="Session notification opt-in")
+                    result = "You’ll be notified when staff mention the Session Notifications role."
+        except discord.HTTPException:
+            result = "I couldn’t update your notification role. Please contact staff."
+        await interaction.followup.send(result, ephemeral=True)
+
+
+def session_view(data):
+    count = data.get("CurrentPlayers")
+    status = "Unavailable" if count is None else ("Online" if count else "Offline")
+    code = data.get("JoinKey")
+    owner = data.get("OwnerId")
+    owner_link = f"[Roblox profile](https://www.roblox.com/users/{owner}/profile)" if isinstance(owner, int) else "—"
+    players = data.get("Players")
+    queue = data.get("Queue")
+    staff = sum(p.get("Permission") in {"Server Owner", "Server Co-Owner", "Server Administrator",
+                                       "Server Moderator", "Server Helper"} for p in players
+               if isinstance(p, dict)) if isinstance(players, list) else "—"
+    card = discord.ui.Container(accent_colour=0xAC2438)
+    banner = os.getenv("SESSION_BANNER_URL")
+    if banner:
+        card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(banner, description="Sessions")))
+    card.add_item(discord.ui.TextDisplay("## Wisconsin State Roleplay | Sessions"))
+    card.add_item(discord.ui.Separator())
+    name = discord.utils.escape_markdown(str(data.get("Name", "Wisconsin State Roleplay")))
+    card.add_item(discord.ui.TextDisplay(f"**In-Game Information**\nServer Name: {name}\n"
+                                         f"Join Code: `{code or '—'}`\nOwner: {owner_link}"))
+    card.add_item(discord.ui.Separator())
+    count_label = str(count) if count is not None else "—"
+    if data.get("MaxPlayers"):
+        count_label += f" / {data['MaxPlayers']}"
+    for label, value in (("Player Count", count_label), ("In Queue", len(queue) if isinstance(queue, list) else "—"),
+                         ("Staff In-Game", staff)):
+        card.add_item(discord.ui.Section(discord.ui.TextDisplay(f"**{label}**"),
+                                         accessory=discord.ui.Button(label=str(value), disabled=True)))
+    row = discord.ui.ActionRow(discord.ui.Button(label=status, disabled=True,
+                               style={"Online": discord.ButtonStyle.success, "Offline": discord.ButtonStyle.danger}
+                               .get(status, discord.ButtonStyle.secondary)))
+    if code:
+        row.add_item(discord.ui.Button(label="Quick-Join", url="https://policeroleplay.community/join/" + quote(str(code), safe="")))
+    row.add_item(SessionAlerts())
+    row.add_item(SessionRefresh())
+    card.add_item(row)
+    card.add_item(discord.ui.TextDisplay(f"-# Checked <t:{int(time.time())}:R> • Select Refresh for the latest counts."))
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(card)
+    return view
 
 
 def is_staff(member, role_ids):
@@ -464,6 +587,10 @@ class WSRP(discord.Client):
         await super().close()
 
     async def setup_hook(self):
+        session_controls = discord.ui.View(timeout=None)
+        session_controls.add_item(SessionRefresh())
+        session_controls.add_item(SessionAlerts())
+        self.add_view(session_controls)
         self.add_view(Assistance())
         self.add_view(LegacyAssistance())
         self.add_view(VerificationPanel())
@@ -478,6 +605,14 @@ class WSRP(discord.Client):
             return
         if command in (".verify", ".verify lock"):
             await verification_command(message)
+            return
+        if command == ".sessioninfo":
+            if is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                try:
+                    await message.delete()
+                except discord.HTTPException:
+                    pass
+                await message.channel.send(view=session_view(await server_snapshot()), allowed_mentions=NO_PINGS)
             return
         if command != ".assistance":
             return
