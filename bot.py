@@ -509,11 +509,23 @@ class WSRP(discord.Client):
             log.error("Member role %s is missing", MEMBER)
         channel = member.guild.get_channel(WELCOME)
         if isinstance(channel, discord.TextChannel):
-            embed = discord.Embed(title="Welcome to Wisconsin State Roleplay",
-                                  description="We’re glad you’re here. Use the Verification panel to link your Roblox account and unlock the server. Then review the rules before your first session. If you have a question, choose **General Support** on the Assistance panel.",
-                                  color=0x16418A)
-            embed.set_thumbnail(url=member.display_avatar.url)
-            await channel.send(member.mention, embed=embed, allowed_mentions=discord.AllowedMentions(users=[member]))
+            view = discord.ui.LayoutView()
+            count = member.guild.member_count
+            count_label = f"Members: {count:,}" if count is not None else "Members: unavailable"
+            view.add_item(discord.ui.Container(
+                discord.ui.TextDisplay(
+                    f"Welcome {member.mention} to **Wisconsin State Roleplay**! "
+                    "We hope you enjoy your stay."
+                ),
+                discord.ui.ActionRow(
+                    discord.ui.Button(label=count_label, style=discord.ButtonStyle.secondary, disabled=True),
+                    discord.ui.Button(
+                        label="Assistance",
+                        url=f"https://discord.com/channels/{GUILD}/1579408792754323456",
+                    ),
+                ),
+            ))
+            await channel.send(view=view, allowed_mentions=discord.AllowedMentions(users=[member]))
         else:
             log.error("Welcome channel %s is unavailable", WELCOME)
 
