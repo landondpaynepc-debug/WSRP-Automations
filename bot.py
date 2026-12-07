@@ -40,6 +40,9 @@ session_lock = asyncio.Lock()
 alert_lock = asyncio.Lock()
 session_cache = {}
 next_check = 0.0
+identity = {}
+tracked_sessions = {}
+publish_lock = asyncio.Lock()
 
 
 async def server_snapshot():
@@ -61,29 +64,42 @@ async def server_snapshot():
                             next_check = now + max(15, float(response.headers.get("Retry-After", 60)))
                         payload = await response.json(content_type=None)
                         if isinstance(payload, dict):
+                            if response.status != 200:
+                                log.warning("ER:LC HTTP %s, API code %s", response.status, payload.get("code"))
                             if response.status == 200 and isinstance(payload.get("CurrentPlayers"), int):
                                 data = payload
                             elif payload.get("code") == 3002:
                                 data = {"CurrentPlayers": 0, "Players": []}
             except (aiohttp.ClientError, TimeoutError, ValueError):
                 log.warning("ER:LC session request unavailable")
+        owner = data.get("OwnerId")
+        if owner and (owner != identity.get("OwnerId") or not identity.get("OwnerName")):
+            identity.pop("OwnerName", None)
+            try:
+                identity["OwnerName"] = (await roblox("GET", f"/v1/users/{int(owner)}"))["name"]
+            except (VerificationError, KeyError, ValueError, TypeError):
+                pass
+        identity.update({k: data[k] for k in ("Name", "JoinKey", "OwnerId") if data.get(k)})
+        data.update(identity)
         session_cache = data
         return data
 
 
 class SessionRefresh(discord.ui.Button):
-    def __init__(self):
-        super().__init__(label="Refresh", custom_id=SESSION_REFRESH)
+    def __init__(self, label="Refresh"):
+        styles = {"Online": discord.ButtonStyle.success, "Offline": discord.ButtonStyle.danger}
+        super().__init__(label=label, custom_id=SESSION_REFRESH, style=styles.get(label, discord.ButtonStyle.secondary),
+                         emoji={"Offline": "🚫", "Online": "🟢"}.get(label, "↻"))
 
     async def callback(self, interaction):
         await interaction.response.defer()
         data = await server_snapshot()
-        await interaction.edit_original_response(view=session_view(data))
+        tracked_sessions[interaction.message.id] = await edit_session(interaction.message, data)
 
 
 class SessionAlerts(discord.ui.Button):
     def __init__(self):
-        super().__init__(label="Session Notifications", custom_id=SESSION_ALERTS)
+        super().__init__(label="Session Notifications", emoji="📰", custom_id=SESSION_ALERTS)
 
     async def callback(self, interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -115,41 +131,57 @@ def session_view(data):
     status = "Unavailable" if count is None else ("Online" if count else "Offline")
     code = data.get("JoinKey")
     owner = data.get("OwnerId")
-    owner_link = f"[Roblox profile](https://www.roblox.com/users/{owner}/profile)" if isinstance(owner, int) else "—"
+    owner_label = data.get("OwnerName") or owner or "Unavailable"
     players = data.get("Players")
     queue = data.get("Queue")
     staff = sum(p.get("Permission") in {"Server Owner", "Server Co-Owner", "Server Administrator",
                                        "Server Moderator", "Server Helper"} for p in players
                if isinstance(p, dict)) if isinstance(players, list) else "—"
-    card = discord.ui.Container(accent_colour=0xAC2438)
+    card = discord.ui.Container()
     banner = os.getenv("SESSION_BANNER_URL")
     if banner:
-        card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(banner, description="Sessions")))
-    card.add_item(discord.ui.TextDisplay("## Wisconsin State Roleplay | Sessions"))
+        card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(banner, description="WSRP Sessions")))
     card.add_item(discord.ui.Separator())
-    name = discord.utils.escape_markdown(str(data.get("Name", "Wisconsin State Roleplay")))
-    card.add_item(discord.ui.TextDisplay(f"**In-Game Information**\nServer Name: {name}\n"
-                                         f"Join Code: `{code or '—'}`\nOwner: {owner_link}"))
+    card.add_item(discord.ui.TextDisplay(
+        "Welcome to Wisconsin State Roleplay’s session hub. Check here for session announcements "
+        "and live updates from our ER:LC server."
+    ))
     card.add_item(discord.ui.Separator())
-    count_label = str(count) if count is not None else "—"
-    if data.get("MaxPlayers"):
-        count_label += f" / {data['MaxPlayers']}"
-    for label, value in (("Player Count", count_label), ("In Queue", len(queue) if isinstance(queue, list) else "—"),
-                         ("Staff In-Game", staff)):
+    name = str(data.get("Name", "Unavailable")).replace("`", "ˋ")
+    card.add_item(discord.ui.TextDisplay(
+        f"**🎮 In-Game Information**\n**Server Name:** `{name}`\n"
+        f"**Join Code:** `{code or 'Unavailable'}`\n**Owner:** `{owner_label}`"
+    ))
+    card.add_item(discord.ui.Separator())
+    for label, value in (("👥 Player Count", count if count is not None else "—"),
+                         ("📎 In Queue", len(queue) if isinstance(queue, list) else "—"), ("📋 Staff In-Game", staff)):
         card.add_item(discord.ui.Section(discord.ui.TextDisplay(f"**{label}**"),
                                          accessory=discord.ui.Button(label=str(value), disabled=True)))
-    row = discord.ui.ActionRow(discord.ui.Button(label=status, disabled=True,
-                               style={"Online": discord.ButtonStyle.success, "Offline": discord.ButtonStyle.danger}
-                               .get(status, discord.ButtonStyle.secondary)))
+    card.add_item(discord.ui.Separator())
+    row = discord.ui.ActionRow(SessionRefresh(status))
     if code:
         row.add_item(discord.ui.Button(label="Quick-Join", url="https://policeroleplay.community/join/" + quote(str(code), safe="")))
+    else:
+        row.add_item(discord.ui.Button(label="Quick-Join", disabled=True))
     row.add_item(SessionAlerts())
-    row.add_item(SessionRefresh())
     card.add_item(row)
-    card.add_item(discord.ui.TextDisplay(f"-# Checked <t:{int(time.time())}:R> • Select Refresh for the latest counts."))
+    card.add_item(discord.ui.Separator())
+    card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://support-footer.png",
+                                                                   description="WSRP Member Services")))
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(card)
     return view
+
+
+async def edit_session(message, data):
+    footer = next((f for f in message.attachments if f.filename == FOOTER.name), None)
+    return await message.edit(view=session_view(data), attachments=[footer or discord.File(FOOTER)])
+
+
+async def find_session(channel, bot_id):
+    async for post in channel.history(limit=75):
+        if post.author.id == bot_id and any(SESSION_ALERTS in json.dumps(c.to_dict()) for c in post.components):
+            return post
 
 
 def is_staff(member, role_ids):
@@ -581,12 +613,44 @@ class WSRP(discord.Client):
                 except discord.HTTPException:
                     log.exception("Could not refresh assistance channel %s", channel.id)
 
+    async def update_sessions(self):
+        await self.wait_until_ready()
+        guild = self.get_guild(GUILD)
+        if guild:
+            for channel in guild.text_channels:
+                if "session" in channel.name.lower():
+                    try:
+                        post = await find_session(channel, self.user.id)
+                        if post:
+                            tracked_sessions[post.id] = post
+                    except discord.HTTPException:
+                        continue
+        first = True
+        while not self.is_closed():
+            if first or tracked_sessions:
+                data = await server_snapshot()
+                if first:
+                    log.warning("ER:LC session check: player count=%s, server name received=%s, join code received=%s",
+                                data.get("CurrentPlayers"), bool(data.get("Name")), bool(data.get("JoinKey")))
+                    first = False
+                for post in list(tracked_sessions.values()):
+                    try:
+                        tracked_sessions[post.id] = await edit_session(post, data)
+                    except (discord.NotFound, discord.Forbidden):
+                        tracked_sessions.pop(post.id, None)
+                    except discord.HTTPException:
+                        log.warning("Session panel update failed for %s", post.id)
+            await asyncio.sleep(60)
+
     async def close(self):
+        if getattr(self, "session_task", None):
+            self.session_task.cancel()
         if self.health_runner is not None:
             await self.health_runner.cleanup()
         await super().close()
 
     async def setup_hook(self):
+        self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
         session_controls.add_item(SessionRefresh())
         session_controls.add_item(SessionAlerts())
@@ -612,7 +676,18 @@ class WSRP(discord.Client):
                     await message.delete()
                 except discord.HTTPException:
                     pass
-                await message.channel.send(view=session_view(await server_snapshot()), allowed_mentions=NO_PINGS)
+                async with publish_lock:
+                    data = await server_snapshot()
+                    try:
+                        existing = await find_session(message.channel, self.user.id)
+                    except discord.Forbidden:
+                        existing = None
+                    if existing:
+                        post = await edit_session(existing, data)
+                    else:
+                        post = await message.channel.send(view=session_view(data), file=discord.File(FOOTER),
+                                                          allowed_mentions=NO_PINGS)
+                    tracked_sessions[post.id] = post
             return
         if command != ".assistance":
             return
