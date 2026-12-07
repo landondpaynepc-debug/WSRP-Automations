@@ -1,0 +1,13 @@
+services:
+  - type: pserv
+    name: evoke
+    runtime: python
+    region: ohio
+    plan: 0.5c-512mb
+    branch: main
+    numInstances: 1
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python bot.py
+    envVars:
+      - key: DISCORD_TOKEN
+        sync: false
