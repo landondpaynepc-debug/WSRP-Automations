@@ -195,19 +195,142 @@ async def ticket_card(member, team, role, request):
     except (discord.HTTPException, VerificationError):
         log.exception("Could not read verification record for %s", member.id)
         profile_text = "The verification record is temporarily unavailable."
-    card = discord.ui.LayoutView(timeout=None)
-    close = TicketControls().children[0]
-    card.add_item(discord.ui.Container(
+    return render_ticket(member.id, next(key for key, value in TEAMS.items() if value[1] == role.id),
+                         profile_text, discord.utils.escape_markdown(request))
+
+
+LEVELS = tuple(TEAMS)
+mutating_tickets = set()
+
+
+def ticket_state(channel):
+    parts = (getattr(channel, "topic", "") or "").split("/")
+    if len(parts) == 3 and parts[0] == "wsrp-ticket" and parts[1].isdigit() and parts[2] in TEAMS:
+        return int(parts[1]), parts[2]
+
+
+def destination_team(key, step):
+    index = LEVELS.index(key) + step
+    return LEVELS[index] if 0 <= index < len(LEVELS) else None
+
+
+def render_ticket(opener, key, profile, request, claimant=None):
+    team, role_id, _ = TEAMS[key]
+    view = discord.ui.LayoutView(timeout=None)
+    controls = TicketControls()
+    buttons = {item.label: item for item in controls.children}
+    buttons["Claim"].disabled = claimant is not None
+    buttons["Escalate"].disabled = destination_team(key, 1) is None
+    buttons["De-escalate"].disabled = destination_team(key, -1) is None
+    assignment = f"## {team}\nOpened by <@{opener}> · Assigned to <@&{role_id}>"
+    assignment += f"\n**Claimed by** <@{claimant}>" if claimant else "\n**Status** · Awaiting claim"
+    view.add_item(discord.ui.Container(
         discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://assistance.webp", description="Wisconsin State Roleplay Assistance")),
-        discord.ui.TextDisplay(f"## {team}\nOpened by {member.mention} · Assigned to {role.mention}"),
+        discord.ui.TextDisplay(assignment),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("### Roblox account\n" + profile_text),
-        discord.ui.TextDisplay(f"### Support request\n{discord.utils.escape_markdown(request)}"),
+        discord.ui.TextDisplay("### Roblox account\n" + profile),
+        discord.ui.TextDisplay("### Support request\n" + request),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Reply in this channel to follow up. Staff can close the ticket once the request is resolved."),
-        discord.ui.ActionRow(close),
+        discord.ui.TextDisplay("-# Transfers move this conversation to the next team and release the current claim."),
+        discord.ui.ActionRow(*controls.children),
     ))
-    return card
+    return view
+
+
+def read_card(message):
+    texts, ids = [], set()
+    for component in message.components:
+        data = component.to_dict()
+        for item in data.get("components", []):
+            if item.get("type") == 10:
+                texts.append(item["content"])
+            for button in item.get("components", []):
+                ids.add(button.get("custom_id"))
+        ids.update(button.get("custom_id") for button in data.get("components", []))
+    if "wsrp:ticket:close:v1" not in ids:
+        return None
+    profile = next((s.removeprefix("### Roblox account\n") for s in texts if s.startswith("### Roblox account\n")), None)
+    request = next((s.removeprefix("### Support request\n") for s in texts if s.startswith("### Support request\n")), None)
+    if request is None and message.embeds:
+        request = discord.utils.escape_markdown(message.embeds[0].description or "")
+    if request is None:
+        return None
+    header = next((s for s in texts if s.startswith("## ")), "")
+    claim = re.search(r"\n\*\*Claimed by\*\* <@(\d+)>", header)
+    return (profile or "No Roblox details were recorded when this ticket opened.", request,
+            int(claim[1]) if claim else None, header.split("\n")[0], "wsrp:ticket:claim:v1" in ids)
+
+
+async def save_card(message, opener, key, profile, request, claimant):
+    await message.edit(content=None, embeds=[], view=render_ticket(opener, key, profile, request, claimant),
+                       attachments=[discord.File(BANNER)], allowed_mentions=NO_PINGS)
+
+
+async def upgrade_ticket(channel, bot_id):
+    # The opening card is normally the first message. Earlier conversations retain their original request.
+    async for message in channel.history(limit=12, oldest_first=True):
+        if message.author.id != bot_id:
+            continue
+        card = read_card(message)
+        if card:
+            current = await channel.guild.fetch_channel(channel.id)
+            opener, key = ticket_state(current)
+            if not card[4] or card[3] != "## " + TEAMS[key][0]:
+                await save_card(message, opener, key, card[0], card[1], None)
+                logging.getLogger("discord.client").info("Updated open WSRP ticket %s", channel.id)
+            break
+
+
+async def manage_ticket(interaction, action):
+    cid = interaction.channel_id
+    if cid in mutating_tickets or cid in closing:
+        return await interaction.response.send_message("Another ticket action is in progress.", ephemeral=True)
+    mutating_tickets.add(cid)
+    try:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        channel = await interaction.guild.fetch_channel(cid)
+        state = ticket_state(channel)
+        if not state or interaction.guild_id != GUILD or not is_staff(interaction.user, {TEAMS[state[1]][1]}):
+            return await interaction.followup.send("Only the assigned team can manage this ticket.", ephemeral=True)
+        opener, key = state
+        message = await channel.fetch_message(interaction.message.id)
+        card = read_card(message)
+        if not card:
+            return await interaction.followup.send("The opening ticket card could not be read.", ephemeral=True)
+        profile, request, claimant, heading, _ = card
+        if heading != "## " + TEAMS[key][0]:
+            await save_card(message, opener, key, profile, request, None)
+            return await interaction.followup.send("The ticket card has been refreshed. Select the action again.", ephemeral=True)
+        if action == "claim":
+            if claimant:
+                return await interaction.followup.send(f"This ticket is already claimed by <@{claimant}>.", ephemeral=True)
+            await save_card(message, opener, key, profile, request, interaction.user.id)
+            return await interaction.followup.send("You claimed this ticket.", ephemeral=True)
+        destination = destination_team(key, 1 if action == "up" else -1)
+        if destination is None:
+            return await interaction.followup.send("This ticket is already at the end of that support path.", ephemeral=True)
+        team, role_id, _ = TEAMS[destination]
+        role = channel.guild.get_role(role_id)
+        if role is None:
+            return await interaction.followup.send("The destination team role is missing.", ephemeral=True)
+        overwrites = channel.overwrites
+        team_roles = {value[1] for value in TEAMS.values()}
+        for target in list(overwrites):
+            if target.id in team_roles:
+                del overwrites[target]
+        overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True,
+                                                       read_message_history=True, attach_files=True)
+        await channel.edit(overwrites=overwrites, topic=f"wsrp-ticket/{opener}/{destination}",
+                           reason=f"Ticket transferred by {interaction.user.id} to {team}")
+        await save_card(message, opener, destination, profile, request, None)
+        await channel.send(f"{role.mention} · {interaction.user.mention} transferred this ticket from **{TEAMS[key][0]}** to **{team}**.",
+                           allowed_mentions=discord.AllowedMentions(roles=[role], users=False, everyone=False))
+        await interaction.followup.send(f"Transferred to {team}.", ephemeral=True)
+    except discord.HTTPException:
+        log.exception("Ticket action failed for %s", cid)
+        await interaction.followup.send("Discord could not complete every step. Check the current assignment before retrying.", ephemeral=True)
+    finally:
+        mutating_tickets.discard(cid)
 
 
 async def archive(channel, destination, closer):
@@ -237,7 +360,19 @@ class TicketControls(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Close ticket", style=discord.ButtonStyle.secondary, custom_id="wsrp:ticket:close:v1")
+    @discord.ui.button(label="Claim", style=discord.ButtonStyle.success, custom_id="wsrp:ticket:claim:v1")
+    async def claim(self, interaction, button):
+        await manage_ticket(interaction, "claim")
+
+    @discord.ui.button(label="De-escalate", style=discord.ButtonStyle.secondary, custom_id="wsrp:ticket:down:v1")
+    async def down(self, interaction, button):
+        await manage_ticket(interaction, "down")
+
+    @discord.ui.button(label="Escalate", style=discord.ButtonStyle.primary, custom_id="wsrp:ticket:up:v1")
+    async def up(self, interaction, button):
+        await manage_ticket(interaction, "up")
+
+    @discord.ui.button(label="Close ticket", style=discord.ButtonStyle.danger, custom_id="wsrp:ticket:close:v1")
     async def close_ticket(self, interaction, button):
         team = ticket_team(interaction)
         if not team or not is_staff(interaction.user, {team[1]}):
@@ -250,12 +385,17 @@ class TicketControls(discord.ui.View):
             if not team or not is_staff(click.user, {team[1]}) or click.user.id != interaction.user.id:
                 await click.response.send_message("Only the staff member who requested closure can confirm.", ephemeral=True)
                 return
-            if click.channel_id in closing:
+            if click.channel_id in closing or click.channel_id in mutating_tickets:
                 await click.response.send_message("This ticket is already closing.", ephemeral=True)
                 return
             closing.add(click.channel_id)
             try:
                 await click.response.edit_message(content="Saving the transcript…", view=None)
+                current = await click.guild.fetch_channel(click.channel_id)
+                state = ticket_state(current)
+                if not state or not is_staff(click.user, {TEAMS[state[1]][1]}):
+                    await click.followup.send("The ticket assignment changed. The current team must close it.", ephemeral=True)
+                    return
                 destination = click.guild.get_channel(TRANSCRIPTS)
                 if not isinstance(destination, discord.TextChannel):
                     await click.followup.send("The transcript channel is unavailable. The ticket is still open.", ephemeral=True)
@@ -301,6 +441,12 @@ class WSRP(discord.Client):
         if guild and not self.checked_assistance:
             self.checked_assistance = True
             for channel in guild.text_channels:
+                if ticket_state(channel):
+                    try:
+                        await upgrade_ticket(channel, self.user.id)
+                    except discord.HTTPException:
+                        log.exception("Could not update ticket controls for %s", channel.id)
+                    continue
                 if not any(word in channel.name.lower() for word in ("assist", "support")) or (channel.topic or "").startswith("wsrp-ticket/"):
                     continue
                 try:
