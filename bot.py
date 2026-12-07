@@ -210,7 +210,6 @@ def is_staff(member, role_ids):
 MENU_ID = "wsrp:assistance:team:v1"
 BUTTON_PREFIX = "wsrp:assistance:open:v2:"
 ICONS = {"general": "✉️", "management": "📋", "ownership": "🛡️"}
-FOOTER = BANNER.with_name("support-footer.png")
 
 
 class SupportButton(discord.ui.Button):
@@ -238,12 +237,11 @@ class Assistance(discord.ui.LayoutView):
             if key != "ownership":
                 card.add_item(discord.ui.Separator())
         card.add_item(discord.ui.TextDisplay("-# A transcript is saved when your ticket closes. Staff may review it for moderation and support quality."))
-        card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://support-footer.png", description="Wisconsin State Roleplay • Member Services")))
         self.add_item(card)
 
 
 def assistance_files():
-    return [discord.File(BANNER), discord.File(FOOTER)]
+    return [discord.File(BANNER)]
 
 
 def panel_version(message):
@@ -625,7 +623,9 @@ class WSRP(discord.Client):
                     continue
                 try:
                     existing = await find_panel(channel, self.user.id)
-                    if existing and panel_version(existing) == 1:
+                    if existing and (panel_version(existing) == 1 or any(
+                        file.filename == "support-footer.png" for file in existing.attachments
+                    )):
                         await refresh_panel(existing)
                 except discord.Forbidden:
                     continue
