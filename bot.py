@@ -9,6 +9,7 @@ from pathlib import Path
 import discord
 from aiohttp import web
 
+import moderation
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command
 
 GUILD = 1579407108598669435
@@ -326,6 +327,9 @@ class WSRP(discord.Client):
         if message.author.bot or not message.guild or message.guild.id != GUILD:
             return
         command = message.content.strip().lower()
+        if command and command.split(None, 1)[0] in moderation.COMMANDS:
+            await moderation.handle(message, is_staff(message.author, {team[1] for team in TEAMS.values()}))
+            return
         if command in (".verify", ".verify lock"):
             await verification_command(message)
             return

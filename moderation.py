@@ -1,0 +1,132 @@
+import re
+from datetime import timedelta
+
+import discord
+
+from verification import LEDGER_TOPIC
+
+# command: required Discord permission, syntax, description
+ACTIONS = {
+    ".timeout": ("moderate_members", "@member 10m <reason>", "Temporarily restrict a member’s messages and voice activity."),
+    ".untimeout": ("moderate_members", "@member <reason>", "Lift an active timeout."),
+    ".kick": ("kick_members", "@member <reason>", "Remove a member from the server."),
+    ".ban": ("ban_members", "@member <reason>", "Ban a current member and preserve message history."),
+    ".unban": ("ban_members", "user_id <reason>", "Allow a banned user to rejoin."),
+    ".purge": ("manage_messages", "count", "Clear up to 100 recent messages. Pinned messages and interactive panels are preserved."),
+}
+COMMANDS = set(ACTIONS) | {".cmds", ".commands"}
+
+
+class UsageError(Exception):
+    pass
+
+
+def duration(value):
+    match = re.fullmatch(r"([1-9][0-9]{0,4})([mhd])", value.lower())
+    if match:
+        amount, unit = match.groups()
+        minutes = int(amount) * {"m": 1, "h": 60, "d": 1440}[unit]
+        if minutes <= 28 * 1440:
+            return timedelta(minutes=minutes)
+    raise UsageError("Use a duration from 1 minute to 28 days, such as `15m`, `2h`, or `7d`.")
+
+
+def user_id(value):
+    match = re.fullmatch(r"(?:<@!?(\d{15,20})>|(\d{15,20}))", value)
+    if not match:
+        raise UsageError("Mention a member or enter their Discord user ID.")
+    return int(match.group(1) or match.group(2))
+
+
+def permissions(message, member, permission):
+    permissions = message.channel.permissions_for(member) if permission == "manage_messages" else member.guild_permissions
+    return getattr(permissions, permission)
+
+
+def help_panel(message):
+    sections = []
+    for name, (permission, syntax, description) in ACTIONS.items():
+        if permissions(message, message.author, permission):
+            sections.append(f"**{name}** · `{syntax}`\n{description}")
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.TextDisplay("## Staff Moderation\nWisconsin State Roleplay"),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("\n\n".join(sections) or "Your current permissions do not include any moderation actions here."),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("-# Use a Discord mention or user ID. Member actions require a reason for the server audit log."),
+    ))
+    return view
+
+
+async def execute(message, name, args):
+    guild = message.guild
+    if name == ".purge":
+        if (getattr(message.channel, "topic", None) or "") == LEDGER_TOPIC:
+            raise UsageError("Verification records are protected from bulk deletion.")
+        if not re.fullmatch(r"[1-9][0-9]?|100", args):
+            raise UsageError("Use `.purge 1` through `.purge 100`.")
+        removed = await message.channel.purge(limit=int(args), before=message, check=lambda m: not m.pinned and not m.components,
+                                             reason=f"WSRP cleanup by {message.author.id}")
+        return f"Cleared {len(removed)} message(s) in this channel."
+    parts = args.split(None, 2 if name == ".timeout" else 1)
+    if len(parts) != (3 if name == ".timeout" else 2):
+        raise UsageError(f"Usage: `{name} {ACTIONS[name][1]}`")
+    target_id = user_id(parts[0])
+    interval = duration(parts[1]) if name == ".timeout" else None
+    reason = f"WSRP moderator {message.author.id}: {parts[-1]}"[:500]
+    if name == ".unban":
+        await guild.unban(discord.Object(id=target_id), reason=reason)
+        return f"Unbanned user `{target_id}`."
+    member = guild.get_member(target_id) or await guild.fetch_member(target_id)
+    if member.id in (message.author.id, guild.owner_id, guild.me.id):
+        raise UsageError("That member cannot be targeted by this command.")
+    if message.author.id != guild.owner_id and member.top_role >= message.author.top_role:
+        raise UsageError("You can only moderate members below your highest role.")
+    if member.top_role >= guild.me.top_role:
+        raise UsageError("The bot’s role must be above the target member’s highest role.")
+    if name in (".timeout", ".untimeout") and (member.bot or member.guild_permissions.administrator):
+        raise UsageError("Discord prevents timeouts for this account.")
+    if name == ".timeout":
+        await member.timeout(interval, reason=reason)
+        return f"Timed out {member.mention} for {parts[1].lower()}."
+    if name == ".untimeout":
+        if not member.is_timed_out():
+            raise UsageError("This member has no active timeout.")
+        await member.timeout(None, reason=reason)
+        return f"Removed the timeout for {member.mention}."
+    if name == ".kick":
+        await member.kick(reason=reason)
+        return f"Kicked {member.mention}."
+    await guild.ban(member, delete_message_seconds=0, reason=reason)
+    return f"Banned {member.mention}."
+
+
+async def handle(message, staff):
+    name, *rest = message.content.strip().split(None, 1)
+    name = name.lower()
+    try:
+        await message.delete()
+    except (discord.NotFound, discord.Forbidden):
+        pass
+    if not staff:
+        return
+    if name in (".cmds", ".commands"):
+        await message.channel.send(view=help_panel(message), allowed_mentions=discord.AllowedMentions.none())
+        return
+    permission = ACTIONS[name][0]
+    try:
+        if not permissions(message, message.author, permission):
+            raise UsageError(f"You need the **{permission.replace('_', ' ').title()}** permission.")
+        if not permissions(message, message.guild.me, permission):
+            raise UsageError(f"The bot needs the **{permission.replace('_', ' ').title()}** permission.")
+        result = await execute(message, name, rest[0].strip() if rest else "")
+    except UsageError as exc:
+        result = str(exc)
+    except discord.NotFound:
+        result = "Discord could not find that member or ban."
+    except discord.Forbidden:
+        result = "Discord denied this action. Check the bot’s permissions and role position."
+    except discord.HTTPException:
+        result = "Discord could not confirm this action. Check the channel or audit log before retrying."
+    await message.channel.send(result, allowed_mentions=discord.AllowedMentions.none(), delete_after=15)
