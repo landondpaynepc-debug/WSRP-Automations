@@ -14,7 +14,7 @@ ACTIONS = {
     ".unban": ("ban_members", "user_id <reason>", "Allow a banned user to rejoin."),
     ".purge": ("manage_messages", "count", "Clear up to 100 recent messages. Pinned messages and interactive panels are preserved."),
 }
-COMMANDS = set(ACTIONS) | {".cmds", ".commands"}
+COMMANDS = set(ACTIONS) | {".cmds", ".commands", ".say"}
 
 
 class UsageError(Exception):
@@ -44,7 +44,7 @@ def permissions(message, member, permission):
 
 
 def help_panel(message):
-    sections = []
+    sections = ["**.say** · `<message>`\nPost a message as the bot in this channel."]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):
             sections.append(f"**{name}** · `{syntax}`\n{description}")
@@ -113,6 +113,19 @@ async def handle(message, staff):
         return
     if name in (".cmds", ".commands"):
         await message.channel.send(view=help_panel(message), allowed_mentions=discord.AllowedMentions.none())
+        return
+    if name == ".say":
+        body = rest[0] if rest else ""
+        if getattr(message.channel, "topic", None) == LEDGER_TOPIC:
+            feedback = "Use .say outside the verification records channel."
+        elif not body:
+            feedback = "Usage: `.say <message>`"
+        elif len(body.encode("utf-16-le")) // 2 > 2000:
+            feedback = "Keep the message within Discord’s 2,000-character limit."
+        else:
+            await message.channel.send(body, nonce=message.id, allowed_mentions=discord.AllowedMentions.none())
+            return
+        await message.channel.send(feedback, delete_after=10, allowed_mentions=discord.AllowedMentions.none())
         return
     permission = ACTIONS[name][0]
     try:
