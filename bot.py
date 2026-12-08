@@ -9,6 +9,7 @@ import io
 import json
 import logging
 import os
+from pathlib import Path
 import re
 from datetime import datetime
 
@@ -309,9 +310,9 @@ def session_view(data):
                                        "Server Moderator", "Server Helper"} for p in players
                if isinstance(p, dict)) if isinstance(players, list) else "-"
     card = discord.ui.Container()
-    banner = SESSION_ART.get(session_mode) or "https://cdn.discordapp.com/attachments/1579408311378509838/1579673327390425108/Session_info_WSRP.png"
-    if banner:
-        card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(banner, description="WSRP Sessions")))
+    card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
+        "attachment://Session_info_WSRP.jpeg", description="WSRP Session Info"
+    )))
     card.add_item(discord.ui.Separator())
     card.add_item(discord.ui.TextDisplay(
         "Welcome to Wisconsin State Roleplay's session hub. Check here for session announcements "
@@ -341,8 +342,12 @@ def session_view(data):
     return view
 
 
+SESSION_INFO_BANNER = Path(__file__).parent / "assets" / "Session_info_WSRP.jpeg"
+
+
 async def edit_session(message, data):
-    return await deliver_panel(message, view=session_view(data))
+    banner = next((file for file in message.attachments if file.filename == SESSION_INFO_BANNER.name), None)
+    return await message.edit(view=session_view(data), attachments=[banner or discord.File(SESSION_INFO_BANNER)])
 
 
 async def sync_session(channel, bot_id, *, command_id=None, after=None):
@@ -364,7 +369,8 @@ async def sync_session(channel, bot_id, *, command_id=None, after=None):
             if not channel.permissions_for(channel.guild.me).read_message_history:
                 log.warning("Read Message History is required in %s to publish a single session panel", channel.id)
                 return
-            current = await deliver_panel(channel, view=session_view(data), allowed_mentions=NO_PINGS, nonce=command_id)
+            current = await channel.send(view=session_view(data), file=discord.File(SESSION_INFO_BANNER),
+                                         allowed_mentions=NO_PINGS, nonce=command_id)
         tracked_sessions[current.id] = current
         removed = 0
         for duplicate in posts[1:]:
