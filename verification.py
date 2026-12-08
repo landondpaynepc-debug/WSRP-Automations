@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import logging
 import secrets
@@ -14,6 +15,42 @@ LEDGER_TOPIC = "WSRP verification records v1"
 log = logging.getLogger("discord.client")
 records_lock = asyncio.Lock()
 channel_lock = asyncio.Lock()
+
+
+banner_bytes = {}
+banner_lock = asyncio.Lock()
+
+
+async def deliver_panel(target, *, view, **kwargs):
+    editing = isinstance(target, discord.Message)
+    gallery = next(item for item in view.walk_children() if isinstance(item, discord.ui.MediaGallery))
+    art = gallery.items[0]
+    url = str(art.media.url)
+    channel_id, asset_id, _ = url.split("?")[0].rsplit("/", 3)[1:]
+    filename = f"wsrp-{asset_id}.png"
+    attachment = next((a for a in target.attachments if a.filename == filename), None) if editing else None
+    if attachment is None:
+        async with banner_lock:
+            if asset_id not in banner_bytes:
+                source = target.guild.get_channel(int(channel_id))
+                if source:
+                    try:
+                        async for post in source.history(limit=32, around=discord.Object(id=int(asset_id))):
+                            original = next((a for a in post.attachments if str(a.id) == asset_id), None)
+                            if original:
+                                banner_bytes[asset_id] = await original.read()
+                                break
+                    except discord.HTTPException:
+                        log.warning("Could not read source artwork %s", asset_id)
+            if asset_id in banner_bytes:
+                attachment = discord.File(io.BytesIO(banner_bytes[asset_id]), filename=filename)
+    if attachment:
+        gallery.items = [discord.MediaGalleryItem("attachment://" + filename, description=art.description)]
+    if editing:
+        return await target.edit(view=view, attachments=[attachment] if attachment else [], **kwargs)
+    if attachment:
+        kwargs["file"] = attachment
+    return await target.send(view=view, **kwargs)
 
 
 class VerificationError(Exception):
@@ -236,9 +273,9 @@ async def refresh_verification_banner(guild):
         channel = guild.get_channel(records.panel) if records.panel else None
     if channel:
         async for post in channel.history(limit=None):
-            if post.author.id == guild.me.id and any(a.filename == "verification.webp" for a in post.attachments):
+            if post.author.id == guild.me.id and post.components:
                 if any("wsrp:verify:v1" in json.dumps(c.to_dict()) for c in post.components):
-                    await post.edit(view=VerificationPanel(), attachments=[], allowed_mentions=discord.AllowedMentions.none())
+                    await deliver_panel(post, view=VerificationPanel(), allowed_mentions=discord.AllowedMentions.none())
 
 
 async def verification_command(message):
@@ -256,7 +293,7 @@ async def verification_command(message):
             return
         if not isinstance(message.channel, discord.TextChannel) or message.channel.id == TRANSCRIPTS or (message.channel.topic or "").startswith("wsrp-ticket/") or message.channel.topic == LEDGER_TOPIC:
             return await message.channel.send("Post verification in a dedicated member-facing text channel.")
-        await message.channel.send(view=VerificationPanel())
+        await deliver_panel(message.channel, view=VerificationPanel())
         await records.set_panel(message.guild, message.channel.id)
     try:
         await message.delete()
