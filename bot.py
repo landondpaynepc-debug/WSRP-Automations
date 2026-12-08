@@ -16,7 +16,7 @@ import discord
 from aiohttp import web
 
 import moderation
-from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner
+from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
 GUILD = 1579407108598669435
 DESTINATION = 1579419232490360996
@@ -130,7 +130,7 @@ class CastSessionVote(discord.ui.Button):
                 else:
                     voters.append(token)
                     # Rebuild with live callbacks so voting remains available after each edit.
-                    await post.edit(view=announcement_view(".ssv", voters), allowed_mentions=NO_PINGS)
+                    await deliver_panel(post, view=announcement_view(".ssv", voters), allowed_mentions=NO_PINGS)
                     result = f"Your vote is in. {len(voters)}/{VOTE_GOAL} members plan to join."
         except (discord.HTTPException, StopIteration):
             result = "I couldn't update that vote. Please try again."
@@ -144,17 +144,17 @@ def announcement_view(command, voters=(), *, member_ids=(), closed=False):
     )))
     card.add_item(discord.ui.Separator())
     if command == ".ssd":
-        card.add_item(discord.ui.TextDisplay("**?? Session Shutdown**\nThe session is closed. Do not join until the next session."))
+        card.add_item(discord.ui.TextDisplay("**🚫 Session Shutdown**\nThe session is closed. Do not join until the next session."))
     elif command == ".ssu":
         pings = ["@here", *(f"<@&{i}>" for i in VOTE_PING_ROLES), *(f"<@{i}>" for i in member_ids)]
         card.add_item(discord.ui.TextDisplay(" ".join(pings)))
         card.add_item(discord.ui.Separator())
-        card.add_item(discord.ui.TextDisplay("**?? Session Startup**\nWisconsin State Roleplay is now online. Join the ER:LC server to take part in this session."))
+        card.add_item(discord.ui.TextDisplay("**🟢 Session Startup**\nWisconsin State Roleplay is now online. Join the ER:LC server to take part in this session."))
     else:
         mentions = " ".join(f"<@&{role_id}>" for role_id in VOTE_PING_ROLES)
         card.add_item(discord.ui.TextDisplay(f"@here {mentions}"))
         card.add_item(discord.ui.Separator())
-        card.add_item(discord.ui.TextDisplay("**?? Session Vote**\nA session vote has begun. Only vote if you plan on joining."))
+        card.add_item(discord.ui.TextDisplay("**🎮 Session Vote**\nA session vote has begun. Only vote if you plan on joining."))
         card.add_item(discord.ui.ActionRow(
             discord.ui.Button(label=f"Current Voters: {len(voters)}/{VOTE_GOAL}", disabled=True,
                               custom_id=VOTE_STATE + "".join(voters)),
@@ -169,9 +169,9 @@ def session_event(post):
     view = discord.ui.LayoutView.from_message(post, timeout=None)
     for item in view.walk_children():
         label = getattr(item, "content", "")
-        if label.startswith("**?? Session Startup**"):
+        if label.split("\n", 1)[0].endswith(" Session Startup**"):
             return ".ssu", []
-        if label.startswith("**?? Session Shutdown**"):
+        if label.split("\n", 1)[0].endswith(" Session Shutdown**"):
             return ".ssd", []
         state = getattr(item, "custom_id", "") or ""
         if state.startswith(VOTE_STATE):
@@ -243,12 +243,12 @@ async def change_session(message, command):
                                           roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
         if note:
             log.warning("WSRP shutdown command %s: %s", message.id, note)
-        await channel.send(view=announcement_view(command, member_ids=ids),
+        await deliver_panel(channel, view=announcement_view(command, member_ids=ids),
                            nonce=message.id, allowed_mentions=allowed if command == ".ssu" else NO_PINGS)
         session_mode = command
         if poll:
             try:
-                await poll.edit(view=announcement_view(".ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
+                await deliver_panel(poll, view=announcement_view(".ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 log.warning("Could not close session vote %s", poll.id)
     await sync_session(channel, message.guild.me.id)
@@ -258,7 +258,7 @@ class SessionRefresh(discord.ui.Button):
     def __init__(self, label="Refresh"):
         styles = {"Online": discord.ButtonStyle.success, "Offline": discord.ButtonStyle.danger}
         super().__init__(label=label, custom_id=SESSION_REFRESH, style=styles.get(label, discord.ButtonStyle.secondary),
-                         emoji={"Offline": "??", "Online": "??"}.get(label, "?"))
+                         emoji={"Offline": "🚫", "Online": "🟢"}.get(label, "🔄"))
 
     async def callback(self, interaction):
         await interaction.response.defer()
@@ -268,7 +268,7 @@ class SessionRefresh(discord.ui.Button):
 
 class SessionAlerts(discord.ui.Button):
     def __init__(self):
-        super().__init__(label="Session Notifications", emoji="??", custom_id=SESSION_ALERTS)
+        super().__init__(label="Session Notifications", emoji="📰", custom_id=SESSION_ALERTS)
 
     async def callback(self, interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -320,12 +320,12 @@ def session_view(data):
     card.add_item(discord.ui.Separator())
     name = str(data.get("Name", "Unavailable")).replace("`", "`")
     card.add_item(discord.ui.TextDisplay(
-        f"**?? In-Game Information**\n**Server Name:** `{name}`\n"
+        f"**🎮 In-Game Information**\n**Server Name:** `{name}`\n"
         f"**Join Code:** `{code or 'Unavailable'}`\n**Owner:** `{owner_label}`"
     ))
     card.add_item(discord.ui.Separator())
-    for label, value in (("?? Player Count", count if count is not None else "-"),
-                         ("?? In Queue", len(queue) if isinstance(queue, list) else "-"), ("?? Staff In-Game", staff)):
+    for label, value in (("👥 Player Count", count if count is not None else "-"),
+                         ("📎 In Queue", len(queue) if isinstance(queue, list) else "-"), ("📋 Staff In-Game", staff)):
         card.add_item(discord.ui.Section(discord.ui.TextDisplay(f"**{label}**"),
                                          accessory=discord.ui.Button(label=str(value), disabled=True)))
     card.add_item(discord.ui.Separator())
@@ -342,7 +342,7 @@ def session_view(data):
 
 
 async def edit_session(message, data):
-    return await message.edit(view=session_view(data), attachments=[])
+    return await deliver_panel(message, view=session_view(data))
 
 
 async def sync_session(channel, bot_id, *, command_id=None, after=None):
@@ -364,7 +364,7 @@ async def sync_session(channel, bot_id, *, command_id=None, after=None):
             if not channel.permissions_for(channel.guild.me).read_message_history:
                 log.warning("Read Message History is required in %s to publish a single session panel", channel.id)
                 return
-            current = await channel.send(view=session_view(data), allowed_mentions=NO_PINGS, nonce=command_id)
+            current = await deliver_panel(channel, view=session_view(data), allowed_mentions=NO_PINGS, nonce=command_id)
         tracked_sessions[current.id] = current
         removed = 0
         for duplicate in posts[1:]:
@@ -376,8 +376,8 @@ async def sync_session(channel, bot_id, *, command_id=None, after=None):
                 continue
         if after is None or removed:
             logging.getLogger("discord.client").info(
-                "WSRP session panel %s in %s: matched=%s, removed=%s, containers=%s",
-                current.id, channel.id, len(posts), removed, len(current.components)
+                "WSRP session panel %s in %s: matched=%s, removed=%s, containers=%s, attachments=%s",
+                current.id, channel.id, len(posts), removed, len(current.components), [file.filename for file in current.attachments]
             )
 
 
@@ -387,7 +387,7 @@ def is_staff(member, role_ids):
 
 MENU_ID = "wsrp:assistance:team:v1"
 BUTTON_PREFIX = "wsrp:assistance:open:v2:"
-ICONS = {"general": "??", "management": "??", "ownership": "???"}
+ICONS = {"general": "✉️", "management": "📋", "ownership": "🛡️"}
 
 
 class SupportButton(discord.ui.Button):
@@ -432,7 +432,7 @@ def panel_version(message):
 
 
 async def refresh_panel(message):
-    await message.edit(view=Assistance(), attachments=[], allowed_mentions=NO_PINGS)
+    await deliver_panel(message, view=Assistance(), allowed_mentions=NO_PINGS)
     logging.getLogger("discord.client").info("WSRP assistance panel refreshed in channel %s", message.channel.id)
 
 
@@ -494,7 +494,7 @@ class Request(discord.ui.Modal):
             )
             try:
                 card = await ticket_card(interaction.user, name, role, str(self.details))
-                await channel.send(view=card,
+                await deliver_panel(channel, view=card,
                                    allowed_mentions=discord.AllowedMentions(roles=[role], users=False, everyone=False))
             except discord.HTTPException:
                 await channel.delete(reason="Could not initialize ticket")
@@ -502,7 +502,7 @@ class Request(discord.ui.Modal):
             await interaction.followup.send(f"Your {name} ticket is ready: {channel.mention}", ephemeral=True)
             if isinstance(target, discord.TextChannel):
                 try:
-                    await target.send(f"**{name}** ticket opened � {channel.mention}", allowed_mentions=NO_PINGS)
+                    await target.send(f"**{name}** ticket opened · {channel.mention}", allowed_mentions=NO_PINGS)
                 except discord.HTTPException:
                     log.exception("Could not post ticket link for %s", channel.id)
         except discord.HTTPException:
@@ -568,8 +568,8 @@ def render_ticket(opener, key, profile, request, claimant=None):
     buttons["Claim"].disabled = claimant is not None
     buttons["Escalate"].disabled = destination_team(key, 1) is None
     buttons["De-escalate"].disabled = destination_team(key, -1) is None
-    assignment = f"## {team}\nOpened by <@{opener}> � Assigned to <@&{role_id}>"
-    assignment += f"\n**Claimed by** <@{claimant}>" if claimant else "\n**Status** � Awaiting claim"
+    assignment = f"## {team}\nOpened by <@{opener}> · Assigned to <@&{role_id}>"
+    assignment += f"\n**Claimed by** <@{claimant}>" if claimant else "\n**Status** · Awaiting claim"
     view.add_item(discord.ui.Container(
         discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Wisconsin State Roleplay Assistance")),
         discord.ui.TextDisplay(assignment),
@@ -608,8 +608,8 @@ def read_card(message):
 
 
 async def save_card(message, opener, key, profile, request, claimant):
-    await message.edit(content=None, embeds=[], view=render_ticket(opener, key, profile, request, claimant),
-                       attachments=[], allowed_mentions=NO_PINGS)
+    await deliver_panel(message, content=None, embeds=[], view=render_ticket(opener, key, profile, request, claimant),
+                       allowed_mentions=NO_PINGS)
 
 
 async def upgrade_ticket(channel, bot_id):
@@ -621,8 +621,10 @@ async def upgrade_ticket(channel, bot_id):
         if card:
             current = await channel.guild.fetch_channel(channel.id)
             opener, key = ticket_state(current)
-            if not card[4] or card[3] != "## " + TEAMS[key][0]:
-                await save_card(message, opener, key, card[0], card[1], None)
+            if not card[4] or card[3] != "## " + TEAMS[key][0] or not any(
+                f.filename == "wsrp-" + BANNER.split("/")[-2] + ".png" for f in message.attachments
+            ):
+                await save_card(message, opener, key, card[0], card[1], card[2])
                 logging.getLogger("discord.client").info("Updated open WSRP ticket %s", channel.id)
             break
 
@@ -669,7 +671,7 @@ async def manage_ticket(interaction, action):
         await channel.edit(overwrites=overwrites, topic=f"wsrp-ticket/{opener}/{destination}",
                            reason=f"Ticket transferred by {interaction.user.id} to {team}")
         await save_card(message, opener, destination, profile, request, None)
-        await channel.send(f"{role.mention} � {interaction.user.mention} transferred this ticket from **{TEAMS[key][0]}** to **{team}**.",
+        await channel.send(f"{role.mention} · {interaction.user.mention} transferred this ticket from **{TEAMS[key][0]}** to **{team}**.",
                            allowed_mentions=discord.AllowedMentions(roles=[role], users=False, everyone=False))
         await interaction.followup.send(f"Transferred to {team}.", ephemeral=True)
     except discord.HTTPException:
@@ -684,7 +686,7 @@ async def archive(channel, destination, closer):
     buffer = bytearray()
     part = 1
     async def upload():
-        await destination.send(f"**Ticket transcript** � {channel.name} � Part {part}",
+        await destination.send(f"**Ticket transcript** · {channel.name} · Part {part}",
                                file=discord.File(io.BytesIO(buffer), filename=f"ticket-{channel.id}-{part}.jsonl"),
                                allowed_mentions=NO_PINGS)
     def line(record):
@@ -797,14 +799,17 @@ class WSRP(discord.Client):
                     except discord.HTTPException:
                         log.exception("Could not update ticket controls for %s", channel.id)
                     continue
-                if not any(word in channel.name.lower() for word in ("assist", "support")) or (channel.topic or "").startswith("wsrp-ticket/"):
+                if (channel.id != 1579408792754323456 and not any(word in channel.name.lower() for word in ("assist", "support"))) or (channel.topic or "").startswith("wsrp-ticket/"):
                     continue
                 try:
                     existing = await find_panel(channel, self.user.id)
-                    if existing and (panel_version(existing) == 1 or any(
-                        file.filename in {"support-footer.png", "assistance.webp"} for file in existing.attachments
-                    )):
+                    if existing:
                         await refresh_panel(existing)
+                    elif channel.id == 1579408792754323456:
+                        post = await deliver_panel(channel, view=Assistance(), nonce="wsrp-assistance-recover",
+                                                   allowed_mentions=NO_PINGS)
+                        log.warning("Restored Assistance post %s with attachments %s", post.id,
+                                    [file.filename for file in post.attachments])
                 except discord.Forbidden:
                     continue
                 except discord.HTTPException:
@@ -825,20 +830,27 @@ class WSRP(discord.Client):
                             continue
                         view = discord.ui.LayoutView.from_message(post, timeout=None)
                         texts = [item for item in view.walk_children() if isinstance(item, discord.ui.TextDisplay)]
-                        if not any(item.content.startswith("**?? Session Shutdown**") for item in texts):
+                        event, _ = session_event(post)
+                        if event not in SESSION_ART:
+                            continue
+                        gallery = next((item for item in view.walk_children() if isinstance(item, discord.ui.MediaGallery)), None)
+                        if gallery is None:
                             continue
                         notes = [item for item in texts if item.content.startswith(("Staff: ER:LC", "Staff: the ER:LC"))]
-                        if notes:
+                        asset = SESSION_ART[event]
+                        filename = "wsrp-" + asset.split("/")[-2] + ".png"
+                        if notes or not any(file.filename == filename for file in post.attachments):
                             for item in notes:
                                 item.parent.remove_item(item)
-                            await post.edit(view=view, allowed_mentions=NO_PINGS)
-                            log.warning("Removed public shutdown diagnostic from post %s", post.id)
+                            gallery.items = [discord.MediaGalleryItem(asset, description="WSRP session announcement")]
+                            view.stop()
+                            await deliver_panel(post, view=view, allowed_mentions=NO_PINGS)
                 except discord.HTTPException:
                     log.exception("Could not finish cleaning previous shutdown announcements")
             for channel in guild.text_channels:
-                if "session" in channel.name.lower():
+                if channel.id == SESSION_CHANNEL or "session" in channel.name.lower():
                     try:
-                        await sync_session(channel, self.user.id)
+                        await sync_session(channel, self.user.id, command_id=SESSION_CHANNEL if channel.id == SESSION_CHANNEL else None)
                     except discord.HTTPException:
                         log.warning("Could not reconcile session panels in %s", channel.id)
         first = True
@@ -912,7 +924,7 @@ class WSRP(discord.Client):
             if command == ".ssv":
                 mentions = discord.AllowedMentions(everyone=True, users=False, replied_user=False,
                                                   roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
-            await message.channel.send(view=announcement_view(command), nonce=message.id, allowed_mentions=mentions)
+            await deliver_panel(message.channel, view=announcement_view(command), nonce=message.id, allowed_mentions=mentions)
             try:
                 await message.delete()
             except discord.HTTPException:
@@ -944,7 +956,7 @@ class WSRP(discord.Client):
         if existing:
             await refresh_panel(existing)
         else:
-            await message.channel.send(view=Assistance(), allowed_mentions=NO_PINGS)
+            await deliver_panel(message.channel, view=Assistance(), allowed_mentions=NO_PINGS)
 
     async def on_member_join(self, member):
         if member.guild.id != GUILD or member.bot:
