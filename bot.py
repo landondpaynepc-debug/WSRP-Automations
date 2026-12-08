@@ -91,7 +91,7 @@ SESSION_CHANNEL = 1579409279394521178
 session_mode = None
 last_vote_channel = None
 SESSION_ART = {
-    ".ssu": "https://cdn.discordapp.com/attachments/1579409279394521178/1579647155491307661/WSRP_Server_Start_Up.png",
+    ".ssu": "https://cdn.discordapp.com/attachments/1575360213974777876/1579648674370293810/WSRP_Server_Start_Up.png",
     ".ssd": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137933512864/WSRP_SSD.png",
     ".ssv": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137375674389/WSRP_Server_Vote.png",
 }
