@@ -88,7 +88,6 @@ async def server_snapshot():
 
 
 SESSION_CHANNEL = 1579409279394521178
-session_mode = None
 last_vote_channel = None
 SESSION_ART = {
     ".ssu": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328975876126/SSU.png",
@@ -213,7 +212,6 @@ async def shutdown_game():
 
 
 async def change_session(message, command):
-    global session_mode
     channel = message.guild.get_channel(SESSION_CHANNEL)
     async with vote_lock:
         previous, _, _ = await latest_event(channel, {".ssd", ".ssu"})
@@ -246,13 +244,11 @@ async def change_session(message, command):
             log.warning("WSRP shutdown command %s: %s", message.id, note)
         await deliver_panel(channel, view=announcement_view(command, member_ids=ids),
                            nonce=message.id, allowed_mentions=allowed if command == ".ssu" else NO_PINGS)
-        session_mode = command
         if poll:
             try:
                 await deliver_panel(poll, view=announcement_view(".ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 log.warning("Could not close session vote %s", poll.id)
-    await sync_session(channel, message.guild.me.id)
 
 
 class SessionRefresh(discord.ui.Button):
@@ -299,8 +295,6 @@ class SessionAlerts(discord.ui.Button):
 def session_view(data):
     count = data.get("CurrentPlayers")
     status = "Unavailable" if count is None else ("Online" if count else "Offline")
-    if session_mode:
-        status = "Online" if session_mode == ".ssu" else "Offline"
     code = data.get("JoinKey")
     owner = data.get("OwnerId")
     owner_label = data.get("OwnerName") or owner or "Unavailable"
@@ -331,7 +325,7 @@ def session_view(data):
                                          accessory=discord.ui.Button(label=str(value), disabled=True)))
     card.add_item(discord.ui.Separator())
     row = discord.ui.ActionRow(SessionRefresh(status))
-    if code and session_mode != ".ssd":
+    if code:
         row.add_item(discord.ui.Button(label="Quick-Join", url="https://policeroleplay.community/join/" + quote(str(code), safe="")))
     else:
         row.add_item(discord.ui.Button(label="Quick-Join", disabled=True))
@@ -825,11 +819,8 @@ class WSRP(discord.Client):
         await self.wait_until_ready()
         guild = self.get_guild(GUILD)
         if guild:
-            global session_mode
             hub = guild.get_channel(SESSION_CHANNEL)
             if hub:
-                async with vote_lock:
-                    _, session_mode, _ = await latest_event(hub, {".ssu", ".ssd"})
                 try:
                     async for post in hub.history(limit=None):
                         if post.author.id != self.user.id or not post.components:
