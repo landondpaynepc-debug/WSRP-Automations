@@ -91,9 +91,9 @@ SESSION_CHANNEL = 1579409279394521178
 session_mode = None
 last_vote_channel = None
 SESSION_ART = {
-    ".ssu": "https://cdn.discordapp.com/attachments/1575360213974777876/1579648674370293810/WSRP_Server_Start_Up.png",
-    ".ssd": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137933512864/WSRP_SSD.png",
-    ".ssv": "https://cdn.discordapp.com/attachments/1178456070037979158/1579642137375674389/WSRP_Server_Vote.png",
+    ".ssu": "https://cdn.discordapp.com/attachments/1579408311378509838/1579649054659448993/WSRP_Server_Start_Up.png",
+    ".ssd": "https://cdn.discordapp.com/attachments/1579408311378509838/1579649053912993802/WSRP_SSD.png",
+    ".ssv": "https://cdn.discordapp.com/attachments/1579408311378509838/1579649052746711204/WSRP_Server_Vote.png",
 }
 VOTE_PING_ROLES = (1579408438579044412, 1579424813817135184)
 VOTE_GOAL = 13
@@ -310,7 +310,7 @@ def session_view(data):
                                        "Server Moderator", "Server Helper"} for p in players
                if isinstance(p, dict)) if isinstance(players, list) else "—"
     card = discord.ui.Container()
-    banner = SESSION_ART.get(session_mode) or os.getenv("SESSION_BANNER_URL")
+    banner = SESSION_ART.get(session_mode) or "https://cdn.discordapp.com/attachments/1579408311378509838/1579649050867933344/Session_info_WSRP.png"
     if banner:
         card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(banner, description="WSRP Sessions")))
     card.add_item(discord.ui.Separator())
