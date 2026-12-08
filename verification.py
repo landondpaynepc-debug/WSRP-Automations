@@ -21,6 +21,54 @@ banner_bytes = {}
 banner_lock = asyncio.Lock()
 
 
+ARTWORK_SOURCES = {
+    "1579674134365995129": "https://cdn.discordapp.com/attachments/1579408311378509838/1579674134365995129/Verification.png?ex=6b18b1ae&is=6b17602e&hm=8c127e27ba1a39ba873fe04b713ca7d551804f5748326ed61980bc70ab90b27f",
+    "1579673328975876126": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328975876126/SSU.png?ex=6b18b0ee&is=6b175f6e&hm=86f8a041f7ff934035907af548a153f2c7753b4b8408991d5be11d665261cb0b",
+    "1579673328501653654": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328501653654/SSD.png?ex=6b18b0ee&is=6b175f6e&hm=7d70dc2650928a5c0d17c377e75be6b7fc5d4131ae0010982382545c771c52de",
+    "1579673327952470036": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673327952470036/SESSION_VOTE.png?ex=6b18b0ee&is=6b175f6e&hm=366734d5cc668dd98922eafedc0b93b8dccc54c6a0601c594dbacf1b151c6b8c",
+    "1579673327390425108": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673327390425108/Session_info_WSRP.png?ex=6b18b0ee&is=6b175f6e&hm=c7d5f7ef43e1dc2751351db67fdac2bea7275470df7ae67469aa09b713bb2094",
+    "1579673326907826236": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673326907826236/Assistance.png?ex=6b18b0ee&is=6b175f6e&hm=3608a657d57199fa979aaa458777c769cac2f826b4d5267e504ccc8dedefc07d"
+}
+ARCHIVE_MARKER = "WSRP panel artwork · 1579674134365995129"
+archive_checked = False
+
+
+async def load_banner_archive(guild):
+    global archive_checked
+    if archive_checked:
+        return
+    ledger = discord.utils.get(guild.text_channels, topic=LEDGER_TOPIC)
+    archived = None
+    if ledger and not ledger.permissions_for(guild.default_role).view_channel:
+        async for post in ledger.history(limit=None):
+            if post.author.id == guild.me.id and post.content == ARCHIVE_MARKER:
+                archived = post
+                for asset in post.attachments:
+                    key = asset.filename.removesuffix(".png")
+                    if key in ARTWORK_SOURCES:
+                        banner_bytes[key] = await asset.read()
+                break
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as client:
+        for key, url in ARTWORK_SOURCES.items():
+            if key in banner_bytes:
+                continue
+            try:
+                async with client.get(url, allow_redirects=False) as response:
+                    if response.status != 200:
+                        log.warning("Banner %s download returned HTTP %s", key, response.status)
+                        continue
+                    data = await response.read()
+                    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                        banner_bytes[key] = data
+            except (aiohttp.ClientError, TimeoutError):
+                log.warning("Could not download banner %s", key)
+    if ledger and not archived and len(banner_bytes) == len(ARTWORK_SOURCES) and not ledger.permissions_for(guild.default_role).view_channel:
+        await ledger.send(ARCHIVE_MARKER, files=[discord.File(io.BytesIO(banner_bytes[key]), filename=key + ".png")
+                                                for key in ARTWORK_SOURCES], allowed_mentions=discord.AllowedMentions.none())
+    archive_checked = True
+    log.info("Loaded %s of %s WSRP banner originals", len(banner_bytes), len(ARTWORK_SOURCES))
+
+
 async def deliver_panel(target, *, view, **kwargs):
     editing = isinstance(target, discord.Message)
     gallery = next(item for item in view.walk_children() if isinstance(item, discord.ui.MediaGallery))
@@ -31,6 +79,10 @@ async def deliver_panel(target, *, view, **kwargs):
     attachment = next((a for a in target.attachments if a.filename == filename), None) if editing else None
     if attachment is None:
         async with banner_lock:
+            try:
+                await load_banner_archive(target.guild)
+            except discord.HTTPException:
+                log.warning("Could not access the WSRP artwork archive")
             if asset_id not in banner_bytes:
                 source = target.guild.get_channel(int(channel_id))
                 if source:
