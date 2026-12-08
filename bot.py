@@ -16,7 +16,7 @@ import discord
 from aiohttp import web
 
 import moderation
-from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command
+from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner
 
 GUILD = 1579407108598669435
 DESTINATION = 1579419232490360996
@@ -786,6 +786,10 @@ class WSRP(discord.Client):
 
         if guild and not self.checked_assistance:
             self.checked_assistance = True
+            try:
+                await refresh_verification_banner(guild)
+            except (discord.HTTPException, VerificationError):
+                log.exception("Could not refresh verification banner")
             for channel in guild.text_channels:
                 if ticket_state(channel):
                     try:
