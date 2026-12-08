@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import secrets
-from pathlib import Path
 
 import aiohttp
 import discord
@@ -10,7 +9,7 @@ import discord
 VERIFIED = 1579408439187349544
 NEW_MEMBER = 1579424549923987496
 TRANSCRIPTS = 1579420315329765376
-BANNER = Path(__file__).parent / "assets"
+BANNER = "https://cdn.discordapp.com/attachments/1579408311378509838/1579674134365995129/Verification.png"
 LEDGER_TOPIC = "WSRP verification records v1"
 log = logging.getLogger("discord.client")
 records_lock = asyncio.Lock()
@@ -161,7 +160,7 @@ class VerificationPanel(discord.ui.LayoutView):
             await interaction.response.send_modal(Username())
         button.callback = start
         self.add_item(discord.ui.Container(
-            discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://verification.webp", description="Wisconsin State Roleplay verification")),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Wisconsin State Roleplay verification")),
             discord.ui.TextDisplay("## Roblox Verification\nLink your Roblox account to unlock the community channels. Your server nickname will match your Roblox username so staff and other players can recognize you in-game."),
             discord.ui.Separator(),
             discord.ui.TextDisplay("You’ll confirm ownership with a temporary code in your Roblox profile. You can remove it once verification is complete."),
@@ -229,6 +228,19 @@ async def lock_channels(message):
         await message.channel.send(result[:2000])
 
 
+async def refresh_verification_banner(guild):
+    if not discord.utils.get(guild.text_channels, topic=LEDGER_TOPIC):
+        return
+    async with records_lock:
+        await records.load(guild)
+        channel = guild.get_channel(records.panel) if records.panel else None
+    if channel:
+        async for post in channel.history(limit=None):
+            if post.author.id == guild.me.id and any(a.filename == "verification.webp" for a in post.attachments):
+                if any("wsrp:verify:v1" in json.dumps(c.to_dict()) for c in post.components):
+                    await post.edit(view=VerificationPanel(), attachments=[], allowed_mentions=discord.AllowedMentions.none())
+
+
 async def verification_command(message):
     command = message.content.strip().lower()
     if command == ".verify lock":
@@ -244,7 +256,7 @@ async def verification_command(message):
             return
         if not isinstance(message.channel, discord.TextChannel) or message.channel.id == TRANSCRIPTS or (message.channel.topic or "").startswith("wsrp-ticket/") or message.channel.topic == LEDGER_TOPIC:
             return await message.channel.send("Post verification in a dedicated member-facing text channel.")
-        await message.channel.send(view=VerificationPanel(), file=discord.File(BANNER / "verification.webp"))
+        await message.channel.send(view=VerificationPanel())
         await records.set_panel(message.guild, message.channel.id)
     try:
         await message.delete()
