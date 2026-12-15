@@ -22,6 +22,7 @@ import moderation
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
 GUILD = 1579407108598669435
+PRESENCE_INTENT_ENABLED = os.getenv("DISCORD_PRESENCE_INTENT", "").strip().lower() in {"1", "true", "yes", "on"}
 DESTINATION = 1579419232490360996
 TRANSCRIPTS = 1579420315329765376
 WELCOME = 1579409676154576971
@@ -731,50 +732,172 @@ class Request(discord.ui.Modal):
 
     async def on_submit(self, interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        guild = interaction.guild
-        name, role_id, _ = TEAMS[self.key]
-        marker = f"wsrp-ticket/{interaction.user.id}/{self.key}"
-        if marker in opening:
-            await interaction.followup.send("Your ticket is being opened.", ephemeral=True)
-            return
-        opening.add(marker)
         try:
-            channels = await guild.fetch_channels()
-            existing = next((c for c in channels if getattr(c, "topic", None) == marker), None)
-            if existing:
-                await interaction.followup.send(f"Continue in your open ticket: {existing.mention}", ephemeral=True)
-                return
-            target = guild.get_channel(DESTINATION)
-            role = guild.get_role(role_id)
-            if not isinstance(target, (discord.CategoryChannel, discord.TextChannel)) or role is None:
-                await interaction.followup.send("The ticket destination or support role is unavailable. Please contact staff.", ephemeral=True)
-                return
-            access = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True)
-            channel = await guild.create_text_channel(
-                f"{self.key}-{interaction.user.id}",
-                category=target if isinstance(target, discord.CategoryChannel) else target.category,
-                topic=marker, overwrites={guild.default_role: discord.PermissionOverwrite(view_channel=False),
-                                          guild.me: access, interaction.user: access, role: access},
-                reason=f"{name} request",
+            profile = await dock_account_summary(interaction.user)
+            view = SupportDetection(interaction.user, self.key, str(self.details).strip(), profile)
+            await interaction.edit_original_response(content=None, view=view, allowed_mentions=NO_PINGS)
+        except (discord.HTTPException, ValueError):
+            log.exception("Could not prepare support detection for %s", interaction.user.id)
+            await interaction.followup.send(
+                "I couldn't prepare the ticket confirmation. Please try again or contact staff.",
+                ephemeral=True,
+                allowed_mentions=NO_PINGS,
             )
-            try:
-                card = await ticket_card(interaction.user, name, role, str(self.details))
-                await deliver_panel(channel, view=card,
-                                   allowed_mentions=discord.AllowedMentions(roles=[role], users=False, everyone=False))
-            except discord.HTTPException:
-                await channel.delete(reason="Could not initialize ticket")
-                raise
-            await interaction.followup.send(f"Your {name} ticket is ready: {channel.mention}", ephemeral=True)
-            if isinstance(target, discord.TextChannel):
-                try:
-                    await target.send(f"**{name}** ticket opened · {channel.mention}", allowed_mentions=NO_PINGS)
-                except discord.HTTPException:
-                    log.exception("Could not post ticket link for %s", channel.id)
+
+
+async def dock_account_summary(member):
+    try:
+        profile = await records.account(member)
+    except (discord.HTTPException, VerificationError):
+        log.exception("Could not read Dock verification record for %s", member.id)
+        return "Verification details are temporarily unavailable."
+    if not profile:
+        return "No Dock-verified Roblox account is linked."
+    account_id = str(profile["id"])
+    username = discord.utils.escape_markdown(str(profile.get("name", "Roblox account")))
+    display_name = discord.utils.escape_markdown(str(profile.get("displayName", "")))
+    summary = f"[{username}](https://www.roblox.com/users/{account_id}/profile) ({account_id})"
+    if display_name and display_name != username:
+        summary += f" · Display name: {display_name}"
+    return summary
+
+
+class SupportDetection(discord.ui.LayoutView):
+    def __init__(self, member, key, reason, profile):
+        super().__init__(timeout=600)
+        self.member_id = member.id
+        self.key = key
+        self.reason = reason
+        self.busy = False
+        team_name = TEAMS[key][0]
+        safe_reason = discord.utils.escape_mentions(discord.utils.escape_markdown(reason))
+        text = (
+            f"### Support Detection: {team_name}\n"
+            f"Greetings, {member.mention}. Our support service matched your request to **{team_name}**. "
+            "Review the details below, then continue if they are correct.\n\n"
+            "### User Information\n"
+            f"- **Discord User:** {member.mention} ({member.id})\n"
+            f"- **Roblox User:** {profile}\n"
+            f"- **Ticket Reason:** {safe_reason}"
+        )
+        create = discord.ui.Button(label="Create Ticket", style=discord.ButtonStyle.primary)
+        create.callback = self.create_ticket
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(text),
+            discord.ui.Separator(),
+            discord.ui.ActionRow(create),
+        ))
+
+    async def create_ticket(self, interaction):
+        if interaction.user.id != self.member_id:
+            return await interaction.response.send_message(
+                "This ticket confirmation belongs to another member.",
+                ephemeral=True,
+                allowed_mentions=NO_PINGS,
+            )
+        if self.busy:
+            return await interaction.response.send_message(
+                "Your ticket is already being opened.",
+                ephemeral=True,
+                allowed_mentions=NO_PINGS,
+            )
+        self.busy = True
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await open_ticket(interaction, self.key, self.reason)
+
+
+async def open_ticket(interaction, key, request):
+    guild = interaction.guild
+    name, role_id, _ = TEAMS[key]
+    marker = f"wsrp-ticket/{interaction.user.id}/{key}"
+    if marker in opening:
+        await interaction.followup.send("Your ticket is being opened.", ephemeral=True, allowed_mentions=NO_PINGS)
+        return
+    opening.add(marker)
+    try:
+        # Use cached text channels; fetching all channels fails on newer Discord channel types.
+        existing = next((channel for channel in guild.text_channels if channel.topic == marker), None)
+        if existing:
+            await interaction.followup.send(
+                f"Continue in your open ticket: {existing.mention}",
+                ephemeral=True,
+                allowed_mentions=NO_PINGS,
+            )
+            return
+        target = guild.get_channel(DESTINATION)
+        role = guild.get_role(role_id)
+        if not isinstance(target, (discord.CategoryChannel, discord.TextChannel)) or role is None:
+            await interaction.followup.send(
+                "The ticket destination or support role is unavailable. Please contact staff.",
+                ephemeral=True,
+                allowed_mentions=NO_PINGS,
+            )
+            return
+        access = discord.PermissionOverwrite(
+            view_channel=True,
+            send_messages=True,
+            read_message_history=True,
+            attach_files=True,
+        )
+        if guild.me is None:
+            await interaction.followup.send(
+                "I couldn't identify the bot's server member. Please contact staff.",
+                ephemeral=True,
+                allowed_mentions=NO_PINGS,
+            )
+            return
+        channel = await guild.create_text_channel(
+            f"{key}-{interaction.user.id}",
+            category=target if isinstance(target, discord.CategoryChannel) else target.category,
+            topic=marker,
+            overwrites={
+                guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                guild.me: access,
+                interaction.user: access,
+                role: access,
+            },
+            reason=f"{name} request",
+        )
+        try:
+            card = await ticket_card(interaction.user, name, role, request)
+            await deliver_panel(
+                channel,
+                view=card,
+                allowed_mentions=discord.AllowedMentions(roles=[role], users=False, everyone=False),
+            )
         except discord.HTTPException:
-            log.exception("Ticket creation failed")
-            await interaction.followup.send("Discord could not finish opening your ticket. Please try again or contact staff.", ephemeral=True)
-        finally:
-            opening.discard(marker)
+            await channel.delete(reason="Could not initialize ticket")
+            raise
+        await interaction.followup.send(
+            f"Your {name} ticket is ready: {channel.mention}",
+            ephemeral=True,
+            allowed_mentions=NO_PINGS,
+        )
+        if isinstance(target, discord.TextChannel):
+            try:
+                await target.send(
+                    f"**{name}** ticket opened · {channel.mention}",
+                    allowed_mentions=NO_PINGS,
+                )
+            except discord.HTTPException:
+                log.exception("Could not post ticket link for %s", channel.id)
+    except discord.HTTPException:
+        log.exception("Ticket creation failed")
+        await interaction.followup.send(
+            "Discord could not finish opening your ticket. Please try again or contact staff.",
+            ephemeral=True,
+            allowed_mentions=NO_PINGS,
+        )
+    except Exception:
+        log.exception("Unexpected error while opening ticket for %s", interaction.user.id)
+        await interaction.followup.send(
+            "I hit an unexpected error while opening your ticket. Staff have been notified.",
+            ephemeral=True,
+            allowed_mentions=NO_PINGS,
+        )
+    finally:
+        opening.discard(marker)
+
 
 
 def ticket_team(interaction):
@@ -807,7 +930,7 @@ async def ticket_card(member, team, role, request):
         log.exception("Could not read verification record for %s", member.id)
         profile_text = "The verification record is temporarily unavailable."
     return render_ticket(member.id, next(key for key, value in TEAMS.items() if value[1] == role.id),
-                         profile_text, discord.utils.escape_markdown(request))
+                         profile_text, discord.utils.escape_markdown(request), guild=member.guild)
 
 
 LEVELS = tuple(TEAMS)
@@ -825,7 +948,23 @@ def destination_team(key, step):
     return LEVELS[index] if 0 <= index < len(LEVELS) else None
 
 
-def render_ticket(opener, key, profile, request, claimant=None):
+def online_staff_summary(guild, role_id):
+    if not PRESENCE_INTENT_ENABLED:
+        return "### Online staff\nLive staff availability is unavailable right now."
+    role = guild.get_role(role_id) if guild else None
+    if role is None:
+        return "### Online staff\nThe assigned team is unavailable."
+    online = sorted(
+        (member for member in role.members
+         if member.status in (discord.Status.online, discord.Status.idle, discord.Status.dnd)),
+        key=lambda member: member.display_name.casefold(),
+    )
+    if not online:
+        return "### Online staff\nNo assigned team members are online right now."
+    return "### Online staff\n" + ", ".join(member.mention for member in online)
+
+
+def render_ticket(opener, key, profile, request, claimant=None, guild=None):
     team, role_id, _ = TEAMS[key]
     view = discord.ui.LayoutView(timeout=None)
     controls = TicketControls()
@@ -840,6 +979,7 @@ def render_ticket(opener, key, profile, request, claimant=None):
         discord.ui.TextDisplay(assignment),
         discord.ui.Separator(),
         discord.ui.TextDisplay("### Roblox account\n" + profile),
+        discord.ui.TextDisplay(online_staff_summary(guild, role_id)),
         discord.ui.TextDisplay("### Support request\n" + request),
         discord.ui.Separator(),
         discord.ui.TextDisplay("-# Transfers move this conversation to the next team and release the current claim."),
@@ -873,7 +1013,7 @@ def read_card(message):
 
 
 async def save_card(message, opener, key, profile, request, claimant):
-    await deliver_panel(message, content=None, embeds=[], view=render_ticket(opener, key, profile, request, claimant),
+    await deliver_panel(message, content=None, embeds=[], view=render_ticket(opener, key, profile, request, claimant, guild=message.guild),
                        allowed_mentions=NO_PINGS)
 
 
@@ -1441,4 +1581,5 @@ if __name__ == "__main__":
     intents.members = True
     intents.message_content = True
     intents.voice_states = True
+    intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
