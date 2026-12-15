@@ -1199,6 +1199,7 @@ class WSRP(discord.Client):
                 source = discord.FFmpegOpusAudio(
                     io.BytesIO(audio_bytes),
                     executable=imageio_ffmpeg.get_ffmpeg_exe(),
+                    before_options="-f mp3",
                     pipe=True,
                     bitrate=64,
                     codec="libopus",
