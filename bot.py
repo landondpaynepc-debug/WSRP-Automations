@@ -452,8 +452,8 @@ async def dashboard_channel(guild):
         except discord.HTTPException:
             log.exception("Could not fetch dashboard channel %s", DASHBOARD_CHANNEL)
             return None
-    if not isinstance(channel, (discord.TextChannel, discord.Thread, discord.ForumChannel)):
-        log.error("Dashboard destination %s is not a text channel, thread, or forum", DASHBOARD_CHANNEL)
+    if not isinstance(channel, (discord.abc.Messageable, discord.ForumChannel)):
+        log.error("Dashboard destination %s is not messageable (type %s)", DASHBOARD_CHANNEL, type(channel).__name__)
         return None
     return channel
 
@@ -1081,7 +1081,7 @@ class WSRP(discord.Client):
             except discord.HTTPException:
                 log.exception("Could not fetch welcome channel %s", WELCOME)
                 return
-        if isinstance(channel, (discord.TextChannel, discord.Thread)):
+        if isinstance(channel, discord.abc.Messageable):
             view = discord.ui.LayoutView()
             count = member.guild.member_count
             count_label = f"Members: {count:,}" if count is not None else "Members: unavailable"
@@ -1108,7 +1108,7 @@ class WSRP(discord.Client):
             except discord.HTTPException:
                 log.exception("Could not send welcome message for %s in channel %s", member.id, WELCOME)
         else:
-            log.error("Welcome destination %s is not a text channel or thread", WELCOME)
+            log.error("Welcome destination %s is not messageable (type %s)", WELCOME, type(channel).__name__)
 
 
 if __name__ == "__main__":
