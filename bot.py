@@ -450,8 +450,14 @@ class DashboardRulesButton(discord.ui.Button):
         self.rules_content = content
 
     async def callback(self, interaction):
+        heading, _, rules = self.rules_content.partition("\n")
+        embed = discord.Embed(
+            title=heading.removeprefix("## ").strip(),
+            description=rules,
+            color=discord.Color.blue(),
+        )
         await interaction.response.send_message(
-            self.rules_content,
+            embed=embed,
             ephemeral=True,
             allowed_mentions=NO_PINGS,
         )
