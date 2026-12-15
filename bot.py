@@ -1017,7 +1017,7 @@ async def save_card(message, opener, key, profile, request, claimant):
                        allowed_mentions=NO_PINGS)
 
 
-async def upgrade_ticket(channel, bot_id):
+async def upgrade_ticket(channel, bot_id, refresh_availability=False):
     # The opening card is normally the first message. Earlier conversations retain their original request.
     async for message in channel.history(limit=12, oldest_first=True):
         if message.author.id != bot_id:
@@ -1025,8 +1025,18 @@ async def upgrade_ticket(channel, bot_id):
         card = read_card(message)
         if card:
             current = await channel.guild.fetch_channel(channel.id)
-            opener, key = ticket_state(current)
-            if not card[4] or card[3] != "## " + TEAMS[key][0] or not any(
+            state = ticket_state(current)
+            if not state:
+                break
+            opener, key = state
+            status_text = next(
+                (item.get("content") for component in message.components
+                 for item in component.to_dict().get("components", [])
+                 if item.get("type") == 10 and item.get("content", "").startswith("### Online staff\n")),
+                None,
+            )
+            status_changed = refresh_availability and status_text != online_staff_summary(channel.guild, TEAMS[key][1])
+            if status_changed or not card[4] or card[3] != "## " + TEAMS[key][0] or not any(
                 f.filename == "wsrp-" + BANNER.split("/")[-2] + ".png" for f in message.attachments
             ):
                 await save_card(message, opener, key, card[0], card[1], card[2])
@@ -1169,6 +1179,52 @@ class WSRP(discord.Client):
     health_runner = None
     checked_assistance = False
 
+    def schedule_staff_refresh(self):
+        if not PRESENCE_INTENT_ENABLED:
+            return
+        self.staff_refresh_pending = True
+        task = getattr(self, "staff_refresh_task", None)
+        if not task or task.done():
+            self.staff_refresh_task = asyncio.create_task(self.refresh_online_staff())
+
+    async def refresh_online_staff(self):
+        while getattr(self, "staff_refresh_pending", False) and not self.is_closed():
+            self.staff_refresh_pending = False
+            await asyncio.sleep(10)
+            guild = self.get_guild(GUILD)
+            if guild is None:
+                return
+            for channel in list(guild.text_channels):
+                if not ticket_state(channel):
+                    continue
+                if channel.id in mutating_tickets or channel.id in closing:
+                    self.staff_refresh_pending = True
+                    continue
+                mutating_tickets.add(channel.id)
+                try:
+                    await upgrade_ticket(channel, self.user.id, refresh_availability=True)
+                except (discord.HTTPException, ValueError):
+                    log.exception("Could not refresh staff availability for ticket %s", channel.id)
+                finally:
+                    mutating_tickets.discard(channel.id)
+                await asyncio.sleep(1)
+
+    async def on_presence_update(self, before, after):
+        if after.guild.id != GUILD or before.status == after.status:
+            return
+        team_ids = {team[1] for team in TEAMS.values()}
+        if any(role.id in team_ids for role in after.roles):
+            self.schedule_staff_refresh()
+
+    async def on_member_update(self, before, after):
+        if after.guild.id != GUILD:
+            return
+        team_ids = {team[1] for team in TEAMS.values()}
+        before_teams = {role.id for role in before.roles} & team_ids
+        after_teams = {role.id for role in after.roles} & team_ids
+        if before_teams != after_teams:
+            self.schedule_staff_refresh()
+
     async def health(self, request):
         ready = self.is_ready() and self.get_guild(GUILD) is not None
         return web.Response(text="ready\n" if ready else "unavailable\n", status=200 if ready else 503)
@@ -1192,6 +1248,7 @@ class WSRP(discord.Client):
             self.health_runner = runner
 
         if guild and not self.checked_assistance:
+            self.schedule_staff_refresh()
             self.checked_assistance = True
             try:
                 await refresh_verification_banner(guild)
@@ -1279,6 +1336,8 @@ class WSRP(discord.Client):
             await asyncio.sleep(60)
 
     async def close(self):
+        if getattr(self, "staff_refresh_task", None):
+            self.staff_refresh_task.cancel()
         if getattr(self, "session_task", None):
             self.session_task.cancel()
         if self.health_runner is not None:
