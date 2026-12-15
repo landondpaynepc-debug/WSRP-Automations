@@ -24,6 +24,7 @@ DESTINATION = 1579419232490360996
 TRANSCRIPTS = 1579420315329765376
 WELCOME = 1579409676154576971
 DASHBOARD_CHANNEL = 1579408311378509835
+FACULTY_TEAM_CHANNEL = 1582202038652112987
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
 GROUP_LOCK_URL = "https://www.roblox.com/communities/469039366"
 GROUP_LOCK_EMOJI = 1579420140519559249
@@ -1119,6 +1120,34 @@ class WSRP(discord.Client):
         else:
             await deliver_panel(message.channel, view=Assistance(), allowed_mentions=NO_PINGS)
 
+    async def on_voice_state_update(self, member, before, after):
+        if member.guild.id != GUILD or member.bot:
+            return
+        before_channel_id = before.channel.id if before.channel else None
+        after_channel_id = after.channel.id if after.channel else None
+        if after_channel_id != FACULTY_TEAM_CHANNEL or before_channel_id == FACULTY_TEAM_CHANNEL:
+            return
+        channel = member.guild.get_channel(FACULTY_TEAM_CHANNEL)
+        if channel is None:
+            try:
+                channel = await member.guild.fetch_channel(FACULTY_TEAM_CHANNEL)
+            except discord.HTTPException:
+                log.exception("Could not fetch Faculty Team voice channel %s", FACULTY_TEAM_CHANNEL)
+                return
+        if not isinstance(channel, discord.abc.Messageable):
+            log.error("Faculty Team channel %s is not messageable (type %s)",
+                      FACULTY_TEAM_CHANNEL, type(channel).__name__)
+            return
+        embed = discord.Embed(
+            description="Hello and thanks for contacting our Faculty Team. Please wait momentarily while we review a few things.",
+            colour=discord.Colour(0x246BCE),
+        )
+        embed.set_footer(text="Wisconsin Roleplay | Faculty Team")
+        try:
+            await channel.send(embed=embed, allowed_mentions=NO_PINGS)
+        except discord.HTTPException:
+            log.exception("Could not send Faculty Team greeting in channel %s", FACULTY_TEAM_CHANNEL)
+
     async def on_member_join(self, member):
         if member.guild.id != GUILD or member.bot:
             return
@@ -1171,4 +1200,5 @@ if __name__ == "__main__":
     intents = discord.Intents.default()
     intents.members = True
     intents.message_content = True
+    intents.voice_states = True
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
