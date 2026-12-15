@@ -55,10 +55,8 @@ def help_panel(message):
         if permissions(message, message.author, permission):
             sections.append(f"**{name}** · `{syntax}`\n{description}")
     sections.append("**.say** · `<message>`\nPost a message as the bot in this channel.")
-    if message.author.guild_permissions.administrator or message.author.guild_permissions.manage_guild:
-        sections.append("**.verify**\nPost the Roblox verification panel in this channel.")
-    if message.author.guild_permissions.administrator:
-        sections.append("**.verify lock**\nRestrict public channels to verified members.")
+    sections.append("**.verify**\nPost the Roblox verification panel in this channel. Requires Manage Server or Administrator.")
+    sections.append("**.verify lock**\nRestrict public channels to verified members. Requires Administrator.")
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
         discord.ui.TextDisplay("## Staff Commands\nWisconsin State Roleplay"),
