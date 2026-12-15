@@ -1,6 +1,6 @@
 # Wisconsin State Roleplay Automations
 
-Post `.assistance` in the channel where members should see the panel. Staff, Management, Ownership and administrators can publish it. The panel includes the bundled WSRP banner. Members choose a team and describe their request privately. Repeat requests direct the member to their existing ticket for that team.
+Post `$assistance` in the channel where members should see the panel. Staff, Management, Ownership and administrators can publish it. The panel includes the bundled WSRP banner. Members choose a team and describe their request privately. Repeat requests direct the member to their existing ticket for that team.
 
 ## Setup
 
@@ -31,6 +31,6 @@ New members receive the unverified role. After they prove ownership of a Roblox 
 
 ## Verification
 
-Grant Manage Nicknames and place the bot above the join role, verified role, and members it needs to rename. Run `.verify` as an administrator or member with Manage Server in a dedicated verification text channel. The newest panel channel becomes the verification entrance. Members enter their Roblox username and prove ownership by adding the temporary code to their public About section. The bot creates a private `wsrp-verification-records` channel for durable links. Keep that channel and its records when redeploying.
+Grant Manage Nicknames and place the bot above the join role, verified role, and members it needs to rename. Run `$verify` as an administrator or member with Manage Server in a dedicated verification text channel. The newest panel channel becomes the verification entrance. Members enter their Roblox username and prove ownership by adding the temporary code to their public About section. The bot creates a private `wsrp-verification-records` channel for durable links. Keep that channel and its records when redeploying.
 
-Administrators can run `.verify lock` to restrict existing public channels and categories. Synced channels inherit their category, private channels retain their audience, and the verification entrance remains accessible. Run again for new unsynced public channels. Members who already held the verified role before this rollout keep it, and can link Roblox through the panel. Tickets display public Roblox details for linked members; unlinked members can still request support.
+Administrators can run `$verify lock` to restrict existing public channels and categories. Synced channels inherit their category, private channels retain their audience, and the verification entrance remains accessible. Run again for new unsynced public channels. Members who already held the verified role before this rollout keep it, and can link Roblox through the panel. Tickets display public Roblox details for linked members; unlinked members can still request support.
