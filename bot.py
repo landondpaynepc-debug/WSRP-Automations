@@ -90,9 +90,9 @@ async def server_snapshot():
 SESSION_CHANNEL = 1579409279394521178
 last_vote_channel = None
 SESSION_ART = {
-    ".ssu": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328975876126/SSU.png",
-    ".ssd": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328501653654/SSD.png",
-    ".ssv": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673327952470036/SESSION_VOTE.png",
+    "$ssu": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328975876126/SSU.png",
+    "$ssd": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328501653654/SSD.png",
+    "$ssv": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673327952470036/SESSION_VOTE.png",
 }
 VOTE_PING_ROLES = (1579408438579044412, 1579424813817135184)
 VOTE_GOAL = 13
@@ -130,7 +130,7 @@ class CastSessionVote(discord.ui.Button):
                 else:
                     voters.append(token)
                     # Rebuild with live callbacks so voting remains available after each edit.
-                    await deliver_panel(post, view=announcement_view(".ssv", voters), allowed_mentions=NO_PINGS)
+                    await deliver_panel(post, view=announcement_view("$ssv", voters), allowed_mentions=NO_PINGS)
                     result = f"Your vote is in. {len(voters)}/{VOTE_GOAL} members plan to join."
         except (discord.HTTPException, StopIteration):
             result = "I couldn't update that vote. Please try again."
@@ -138,14 +138,14 @@ class CastSessionVote(discord.ui.Button):
 
 
 def announcement_view(command, voters=(), *, member_ids=(), closed=False):
-    card = discord.ui.Container(accent_colour=0xC32231 if command == ".ssd" else None)
+    card = discord.ui.Container(accent_colour=0xC32231 if command == "$ssd" else None)
     card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-        SESSION_ART[command], description={".ssu": "WSRP Server Start Up", ".ssv": "WSRP Server Vote", ".ssd": "WSRP Server Shutdown"}[command]
+        SESSION_ART[command], description={"$ssu": "WSRP Server Start Up", "$ssv": "WSRP Server Vote", "$ssd": "WSRP Server Shutdown"}[command]
     )))
     card.add_item(discord.ui.Separator())
-    if command == ".ssd":
+    if command == "$ssd":
         card.add_item(discord.ui.TextDisplay("**🚫 Session Shutdown**\nThe session is closed. Do not join until the next session."))
-    elif command == ".ssu":
+    elif command == "$ssu":
         pings = ["@here", *(f"<@&{i}>" for i in VOTE_PING_ROLES), *(f"<@{i}>" for i in member_ids)]
         card.add_item(discord.ui.TextDisplay(" ".join(pings)))
         card.add_item(discord.ui.Separator())
@@ -170,13 +170,13 @@ def session_event(post):
     for item in view.walk_children():
         label = getattr(item, "content", "")
         if label.split("\n", 1)[0].endswith(" Session Startup**"):
-            return ".ssu", []
+            return "$ssu", []
         if label.split("\n", 1)[0].endswith(" Session Shutdown**"):
-            return ".ssd", []
+            return "$ssd", []
         state = getattr(item, "custom_id", "") or ""
         if state.startswith(VOTE_STATE):
             raw = state[len(VOTE_STATE):]
-            return ".ssv", [raw[i:i+7] for i in range(0, len(raw), 7)]
+            return "$ssv", [raw[i:i+7] for i in range(0, len(raw), 7)]
     return None, []
 
 
@@ -214,10 +214,10 @@ async def shutdown_game():
 async def change_session(message, command):
     channel = message.guild.get_channel(SESSION_CHANNEL)
     async with vote_lock:
-        previous, _, _ = await latest_event(channel, {".ssd", ".ssu"})
+        previous, _, _ = await latest_event(channel, {"$ssd", "$ssu"})
         poll, tokens = None, []
         sources = [channel, message.channel, last_vote_channel]
-        if last_vote_channel is None and command == ".ssu":
+        if last_vote_channel is None and command == "$ssu":
             # Recover votes posted outside the sessions channel before a process restart.
             sources.extend(c for c in message.guild.text_channels
                            if c.last_message_id and (previous is None or c.last_message_id > previous.id)
@@ -227,26 +227,26 @@ async def change_session(message, command):
             if cutoff and source.last_message_id and source.last_message_id <= cutoff.id:
                 continue
             try:
-                found, _, marks = await latest_event(source, {".ssv"}, after=cutoff)
+                found, _, marks = await latest_event(source, {"$ssv"}, after=cutoff)
             except discord.Forbidden:
                 continue
             if found and (poll is None or found.id > poll.id):
                 poll, tokens = found, marks
         ids = []
-        if command == ".ssu" and tokens:
+        if command == "$ssu" and tokens:
             if not message.guild.chunked:
                 await message.guild.chunk(cache=True)
             ids = [m.id for m in message.guild.members if vote_token(poll.id, m.id) in tokens]
-        note = await shutdown_game() if command == ".ssd" else None
+        note = await shutdown_game() if command == "$ssd" else None
         allowed = discord.AllowedMentions(everyone=True, replied_user=False, users=[discord.Object(id=i) for i in ids],
                                           roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
         if note:
             log.warning("WSRP shutdown command %s: %s", message.id, note)
         await deliver_panel(channel, view=announcement_view(command, member_ids=ids),
-                           nonce=message.id, allowed_mentions=allowed if command == ".ssu" else NO_PINGS)
+                           nonce=message.id, allowed_mentions=allowed if command == "$ssu" else NO_PINGS)
         if poll:
             try:
-                await deliver_panel(poll, view=announcement_view(".ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
+                await deliver_panel(poll, view=announcement_view("$ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 log.warning("Could not close session vote %s", poll.id)
 
@@ -893,15 +893,15 @@ class WSRP(discord.Client):
         if command and command.split(None, 1)[0] in moderation.COMMANDS:
             await moderation.handle(message, is_staff(message.author, {team[1] for team in TEAMS.values()}))
             return
-        if command in (".verify", ".verify lock"):
+        if command in ("$verify", "$verify lock"):
             await verification_command(message)
             return
-        if command == ".svv":
-            command = ".ssv"
+        if command == "$svv":
+            command = "$ssv"
         if command in SESSION_ART:
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return
-            if command in (".ssu", ".ssd"):
+            if command in ("$ssu", "$ssd"):
                 try:
                     await message.delete()
                 except discord.NotFound:
@@ -918,7 +918,7 @@ class WSRP(discord.Client):
             global last_vote_channel
             last_vote_channel = message.channel
             mentions = NO_PINGS
-            if command == ".ssv":
+            if command == "$ssv":
                 mentions = discord.AllowedMentions(everyone=True, users=False, replied_user=False,
                                                   roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
             await deliver_panel(message.channel, view=announcement_view(command), nonce=message.id, allowed_mentions=mentions)
@@ -927,7 +927,7 @@ class WSRP(discord.Client):
             except discord.HTTPException:
                 pass
             return
-        if command == ".sessioninfo":
+        if command == "$sessioninfo":
             if is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 try:
                     await message.delete()
@@ -938,7 +938,7 @@ class WSRP(discord.Client):
                 except discord.Forbidden:
                     log.warning("Missing permission to reconcile session panels in %s", message.channel.id)
             return
-        if command != ".assistance":
+        if command != "$assistance":
             return
         if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
             return
