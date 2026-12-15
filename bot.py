@@ -452,13 +452,29 @@ async def dashboard_channel(guild):
         except discord.HTTPException:
             log.exception("Could not fetch dashboard channel %s", DASHBOARD_CHANNEL)
             return None
-    if not isinstance(channel, (discord.TextChannel, discord.Thread)):
-        log.error("Dashboard destination %s is not a text channel or thread", DASHBOARD_CHANNEL)
+    if not isinstance(channel, (discord.TextChannel, discord.Thread, discord.ForumChannel)):
+        log.error("Dashboard destination %s is not a text channel, thread, or forum", DASHBOARD_CHANNEL)
         return None
     return channel
 
 
 async def publish_dashboard(channel, bot_id):
+    if isinstance(channel, discord.ForumChannel):
+        threads = list(channel.threads)
+        async for thread in channel.archived_threads(limit=100):
+            threads.append(thread)
+        thread = next((item for item in threads if item.name == "Game Regulations Dashboard"), None)
+        if thread is None:
+            thread, post = await channel.create_thread(
+                name="Game Regulations Dashboard",
+                view=Dashboard(),
+                allowed_mentions=NO_PINGS,
+                auto_archive_duration=10080,
+            )
+            return post
+        if thread.archived:
+            await thread.edit(archived=False)
+        return await publish_dashboard(thread, bot_id)
     async for post in channel.history(limit=100):
         if post.author.id != bot_id or not post.components:
             continue
