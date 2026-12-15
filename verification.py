@@ -184,11 +184,11 @@ records = Records()
 
 
 class DockVerification(discord.ui.View):
-    def __init__(self, member_id):
+    def __init__(self, member_id, guild_id):
         super().__init__(timeout=600)
         self.member_id = member_id
         self.busy = False
-        url = "https://api.docksys.xyz/v2/verifications/discord?discordId=" + str(member_id)
+        url = "https://api.docksys.xyz/v2/verifications/discord?discordId=" + str(member_id) + "&guildId=" + str(guild_id)
         self.add_item(discord.ui.Button(label="Open Dock verification", style=discord.ButtonStyle.link, url=url))
 
     @discord.ui.button(label="I’ve verified — check status", style=discord.ButtonStyle.primary)
@@ -254,7 +254,7 @@ class VerificationPanel(discord.ui.LayoutView):
         async def start(interaction):
             await interaction.response.send_message(
                 "Open Dock to link your Roblox account. When you’re done, return here and select the check button.",
-                view=DockVerification(interaction.user.id), ephemeral=True
+                view=DockVerification(interaction.user.id, interaction.guild_id), ephemeral=True
             )
         button.callback = start
         self.add_item(discord.ui.Container(
