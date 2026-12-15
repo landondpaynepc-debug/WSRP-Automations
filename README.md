@@ -7,7 +7,7 @@ Post `$assistance` in the channel where members should see the panel. Staff, Man
 1. Install Python 3.11 or later and run `python -m pip install -r requirements.txt`.
 2. In the Discord Developer Portal, enable **Server Members Intent** and **Message Content Intent**. Invite the bot to Wisconsin State Roleplay.
 3. Grant View Channels, Send Messages, Embed Links, Attach Files, Read Message History, Manage Messages, Manage Channels and Manage Roles. Position the bot above the member and support roles. Make the support roles mentionable or grant the bot permission to mention them. Restrict the transcript channel to authorized staff since it receives all three teams’ records.
-4. Set the host environment variable `DISCORD_TOKEN` and run one instance of `python bot.py`.
+4. Set `DISCORD_TOKEN` and `DOCK_API_KEY` in the host environment, then run one instance of `python bot.py`. Create a Dock API key with permission to read Discord verification status for this server.
 
 ## Discord routing
 
@@ -31,6 +31,8 @@ New members receive the unverified role. After they prove ownership of a Roblox 
 
 ## Verification
 
-Grant Manage Nicknames and place the bot above the join role, verified role, and members it needs to rename. Run `$verify` as an administrator or member with Manage Server in a dedicated verification text channel. The newest panel channel becomes the verification entrance. Members enter their Roblox username and prove ownership by adding the temporary code to their public About section. The bot creates a private `wsrp-verification-records` channel for durable links. Keep that channel and its records when redeploying.
+Set the Render environment variable `DOCK_API_KEY` to a Dock API key that can read Discord verification status for this server. Keep the key private; do not commit it or share it in chat.
 
-Administrators can run `$verify lock` to restrict existing public channels and categories. Synced channels inherit their category, private channels retain their audience, and the verification entrance remains accessible. Run again for new unsynced public channels. Members who already held the verified role before this rollout keep it, and can link Roblox through the panel. Tickets display public Roblox details for linked members; unlinked members can still request support.
+Members select **Verify with Dock** on the panel, open their private Dock verification link, then return to Discord and select **I’ve verified — check status**. After Dock confirms the linked Discord and Roblox accounts, the bot saves the Roblox link, applies the verified role, removes the unverified role, and updates the member’s nickname.
+
+Administrators can run `$verify lock` to restrict public channels and categories to verified members. The channel where the command is run is excluded from the lock. Run the command again for channels created later.
