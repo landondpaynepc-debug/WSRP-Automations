@@ -50,6 +50,7 @@ def help_panel(message):
         "**$ssd**\nAnnounce session shutdown and request the ER:LC server shutdown.",
         "**$ssv** · `$svv`\nStart a session vote. Members can vote using the button.",
         "**$sessioninfo**\nPost or refresh the live session information panel.",
+        "**$department**\nPost the WSRP department invite links with the departments banner.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):

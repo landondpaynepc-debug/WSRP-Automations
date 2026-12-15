@@ -52,6 +52,14 @@ async def faculty_prompt_audio(username):
                 faculty_audio_cache.pop(next(iter(faculty_audio_cache)))
     return faculty_audio_cache[prompt]
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
+DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-departments-banner.png"
+DEPARTMENT_LINKS = (
+    ("Wisconsin State Patrol", "<:State_Patrol:1579420300549030029>", "https://discord.gg/kXvhSGDQdK"),
+    ("Outagamie Sheriffs Department", "<:SheriffDEP:1579420190058225735>", "https://discord.gg/fZYJrGwReJ"),
+    ("Appleton Police Department", "<:PoliceDepartment:1579420391837798552>", "https://discord.gg/GMhmdA5Y4c"),
+    ("Appleton Fire Department", "<:FireDEP:1579420237382811709>", "https://discord.gg/jw7FMar9w6"),
+    ("Department Of Transportation", "", "https://discord.gg/TyUqZE5VCa"),
+)
 GROUP_LOCK_URL = "https://www.roblox.com/communities/469039366"
 GROUP_LOCK_EMOJI = 1579420140519559249
 MEMBER = NEW_MEMBER
@@ -511,6 +519,25 @@ class Dashboard(discord.ui.LayoutView):
             ),
             discord.ui.TextDisplay("-# WSRP Community Dashboard"),
         ))
+
+def departments_panel():
+    links = "\n".join(
+        f"{emoji} [**{name}**]({url})" if emoji else f"[**{name}**]({url})"
+        for name, emoji, url in DEPARTMENT_LINKS
+    )
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.MediaGallery(
+            discord.MediaGalleryItem(DEPARTMENTS_BANNER, description="Wisconsin State Roleplay Departments")
+        ),
+        discord.ui.TextDisplay("## Departments\nPick a department to open its Discord invite."),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay(links),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("-# Wisconsin State Roleplay | Department Links"),
+    ))
+    return view
+
 
 async def dashboard_channel(guild):
     channel = guild.get_channel_or_thread(DASHBOARD_CHANNEL)
@@ -1075,6 +1102,18 @@ class WSRP(discord.Client):
         if message.author.bot or not message.guild or message.guild.id != GUILD:
             return
         command = message.content.strip().lower()
+        if command == "$department":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            try:
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+            try:
+                await message.channel.send(view=departments_panel(), allowed_mentions=NO_PINGS)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not send departments panel in channel %s", message.channel.id)
+            return
         if command == "$dashboard":
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return
