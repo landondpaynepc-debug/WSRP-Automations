@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import logging
+import os
 import secrets
 
 import aiohttp
@@ -182,79 +183,86 @@ class Records:
 records = Records()
 
 
-class ConfirmProfile(discord.ui.View):
-    def __init__(self, member_id, roblox_id, code):
+class DockVerification(discord.ui.View):
+    def __init__(self, member_id):
         super().__init__(timeout=600)
-        self.member_id, self.roblox_id, self.code = member_id, roblox_id, code
+        self.member_id = member_id
         self.busy = False
+        url = "https://api.docksys.xyz/v2/verifications/discord?discordId=" + str(member_id)
+        self.add_item(discord.ui.Button(label="Open Dock verification", style=discord.ButtonStyle.link, url=url))
 
-    @discord.ui.button(label="Check my profile", style=discord.ButtonStyle.primary)
-    async def confirm(self, interaction, button):
+    @discord.ui.button(label="I’ve verified — check status", style=discord.ButtonStyle.primary)
+    async def check(self, interaction, button):
         if interaction.user.id != self.member_id or self.busy:
-            return await interaction.response.send_message("A check is already in progress or this request belongs to another member.", ephemeral=True)
+            return await interaction.response.send_message("This verification check is already running or belongs to another member.", ephemeral=True)
         self.busy = True
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            profile = await roblox("GET", f"/v1/users/{self.roblox_id}")
-            if self.code not in profile.get("description", ""):
-                raise VerificationError("The verification code isn’t visible in your Roblox About yet. Save the change and check again.")
+            key = os.getenv("DOCK_API_KEY")
+            if not key:
+                raise VerificationError("Staff need to add the Dock API key to the Render environment as DOCK_API_KEY.")
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as session:
+                async with session.get(
+                    "https://api.docksys.xyz/v2/verifications/discord",
+                    params={"discordId": str(interaction.user.id), "guildId": str(interaction.guild_id)},
+                    headers={"Authorization": f"Bearer {key}"},
+                    allow_redirects=False,
+                ) as response:
+                    if response.status == 429:
+                        raise VerificationError("Dock is rate-limiting checks. Wait a moment and try again.")
+                    if response.status in (401, 403):
+                        raise VerificationError("Dock rejected the API key or its server scope. Staff should check the key in Dock.")
+                    if response.status != 200:
+                        raise VerificationError(f"Dock returned HTTP {response.status}. Try again later or ask staff to check the API key scope.")
+                    payload = await response.json(content_type=None)
+            data = payload.get("data", payload) if isinstance(payload, dict) else {}
+            if not isinstance(data, dict) or not data.get("linked"):
+                raise VerificationError("Dock hasn’t linked your Discord and Roblox accounts yet. Finish the Dock page, then check again.")
+            roblox_id = data.get("robloxId")
+            if not roblox_id:
+                raise VerificationError("Dock confirmed a link but did not return a Roblox ID. Ask staff to check the Dock API response.")
+            profile = await roblox("GET", f"/v1/users/{int(roblox_id)}")
             member = interaction.user
             guild = member.guild
             verified, pending = guild.get_role(VERIFIED), guild.get_role(NEW_MEMBER)
             if not verified or not pending:
                 raise VerificationError("Staff must restore the configured verification roles before you can finish.")
             await records.link(member, profile)
-            # Individual role updates preserve changes made by other staff or bots.
-            # Discord does not allow any bot to rename the server owner.
             can_rename = member.id != guild.owner_id
             if can_rename and member.nick != profile["name"]:
-                await member.edit(nick=profile["name"], reason="Verified Roblox username")
-            await member.add_roles(verified, reason="Verified Roblox account")
-            await member.remove_roles(pending, reason="Verified Roblox account")
-            await interaction.edit_original_response(view=None, content=f"Verified as **{discord.utils.escape_markdown(profile['name'])}**. You can remove the code from your Roblox profile.")
+                await member.edit(nick=profile["name"], reason="Dock Roblox verification")
+            await member.add_roles(verified, reason="Dock Roblox verification")
+            await member.remove_roles(pending, reason="Dock Roblox verification")
+            await interaction.edit_original_response(view=None, content=f"Verified as **{discord.utils.escape_markdown(profile['name'])}** through Dock.")
             self.stop()
-            if not can_rename:
-                await interaction.followup.send("Discord reserves the server owner’s nickname for the owner to change.", ephemeral=True)
         except VerificationError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+            log.exception("Dock verification check failed for %s", interaction.user.id)
+            await interaction.followup.send("Dock could not confirm your verification right now. Please try again shortly.", ephemeral=True)
         except discord.HTTPException:
-            log.exception("Could not finish Roblox verification for %s", interaction.user.id)
+            log.exception("Could not finish Dock verification for %s", interaction.user.id)
             await interaction.followup.send("Discord could not finish updating your membership. Ask staff to check Manage Nicknames, Manage Roles, and the bot’s role position, then retry.", ephemeral=True)
         finally:
             self.busy = False
 
 
-class Username(discord.ui.Modal, title="Verify your Roblox account"):
-    username = discord.ui.TextInput(label="Roblox username", placeholder="Enter your account username", min_length=2, max_length=20)
-
-    async def on_submit(self, interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            result = await roblox("POST", "/v1/usernames/users", json={"usernames": [self.username.value.strip()], "excludeBannedUsers": True})
-            if not result["data"]:
-                raise VerificationError("We couldn’t find that username. Check the spelling on your Roblox profile.")
-            account = result["data"][0]
-            code = "WSRP-" + secrets.token_hex(12)
-            await interaction.followup.send(f"**Verify @{account['name']}**\nAdd this temporary code to the **About** section of [your Roblox profile](https://www.roblox.com/users/{account['id']}/profile), save it, then select **Check my profile** within 10 minutes.\n\n`{code}`",
-                view=ConfirmProfile(interaction.user.id, account["id"], code), ephemeral=True)
-        except VerificationError as exc:
-            await interaction.followup.send(str(exc), ephemeral=True)
-
-
 class VerificationPanel(discord.ui.LayoutView):
     def __init__(self):
         super().__init__(timeout=None)
-        button = discord.ui.Button(label="Verify Roblox account", custom_id="wsrp:verify:v1", style=discord.ButtonStyle.primary)
+        button = discord.ui.Button(label="Verify with Dock", custom_id="wsrp:verify:v1", style=discord.ButtonStyle.primary)
         async def start(interaction):
-            await interaction.response.send_modal(Username())
+            await interaction.response.send_message(
+                "Open Dock to link your Roblox account. When you’re done, return here and select the check button.",
+                view=DockVerification(interaction.user.id), ephemeral=True
+            )
         button.callback = start
         self.add_item(discord.ui.Container(
             discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Wisconsin State Roleplay verification")),
-            discord.ui.TextDisplay("## Roblox Verification\nLink your Roblox account to unlock the community channels. Your server nickname will match your Roblox username so staff and other players can recognize you in-game."),
+            discord.ui.TextDisplay("## Roblox Verification\nLink your Roblox account through Dock to unlock the community channels. Your Discord nickname will match your Roblox username."),
             discord.ui.Separator(),
-            discord.ui.TextDisplay("You’ll confirm ownership with a temporary code in your Roblox profile. You can remove it once verification is complete."),
+            discord.ui.TextDisplay("Your Dock link is private to you. After linking, return to Discord and check your status."),
             discord.ui.ActionRow(button)))
-
 
 async def lock_channels(message):
     guild = message.guild
