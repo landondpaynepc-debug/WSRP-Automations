@@ -332,7 +332,7 @@ async def refresh_verification_banner(guild):
 
 async def verification_command(message):
     command = message.content.strip().lower()
-    if command == ".verify lock":
+    if command == "$verify lock":
         if not message.author.guild_permissions.administrator:
             return
         try:
@@ -340,7 +340,7 @@ async def verification_command(message):
         except (discord.HTTPException, VerificationError):
             log.exception("Verification lock failed")
             await message.channel.send("Verification lock could not finish. Check the bot’s channel permissions before retrying.")
-    elif command == ".verify":
+    elif command == "$verify":
         if not message.author.guild_permissions.administrator and not message.author.guild_permissions.manage_guild:
             return
         if not isinstance(message.channel, discord.TextChannel) or message.channel.id == TRANSCRIPTS or (message.channel.topic or "").startswith("wsrp-ticket/") or message.channel.topic == LEDGER_TOPIC:
