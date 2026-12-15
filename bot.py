@@ -14,6 +14,8 @@ import re
 from datetime import datetime
 
 import discord
+import edge_tts
+import imageio_ffmpeg
 from aiohttp import web
 
 import moderation
@@ -25,6 +27,28 @@ TRANSCRIPTS = 1579420315329765376
 WELCOME = 1579409676154576971
 DASHBOARD_CHANNEL = 1579408311378509835
 FACULTY_TEAM_CHANNEL = 1582202038652112987
+FACULTY_PROMPT = "Hello and thanks for contacting our Faculty Team. Please wait momentarily while we review a few things."
+FACULTY_TTS_VOICE = "en-US-GuyNeural"
+faculty_voice_lock = asyncio.Lock()
+faculty_audio_lock = asyncio.Lock()
+faculty_audio_cache = None
+
+
+async def faculty_prompt_audio():
+    global faculty_audio_cache
+    if faculty_audio_cache is not None:
+        return faculty_audio_cache
+    async with faculty_audio_lock:
+        if faculty_audio_cache is None:
+            audio = io.BytesIO()
+            communicator = edge_tts.Communicate(FACULTY_PROMPT, FACULTY_TTS_VOICE)
+            async for chunk in communicator.stream():
+                if chunk.get("type") == "audio":
+                    audio.write(chunk.get("data", b""))
+            if not audio.tell():
+                raise RuntimeError("Text-to-speech returned no audio.")
+            faculty_audio_cache = audio.getvalue()
+    return faculty_audio_cache
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
 GROUP_LOCK_URL = "https://www.roblox.com/communities/469039366"
 GROUP_LOCK_EMOJI = 1579420140519559249
@@ -1145,6 +1169,7 @@ class WSRP(discord.Client):
         after_channel_id = after.channel.id if after.channel else None
         if after_channel_id != FACULTY_TEAM_CHANNEL or before_channel_id == FACULTY_TEAM_CHANNEL:
             return
+
         channel = member.guild.get_channel(FACULTY_TEAM_CHANNEL)
         if channel is None:
             try:
@@ -1152,19 +1177,54 @@ class WSRP(discord.Client):
             except discord.HTTPException:
                 log.exception("Could not fetch Faculty Team voice channel %s", FACULTY_TEAM_CHANNEL)
                 return
-        if not isinstance(channel, discord.abc.Messageable):
-            log.error("Faculty Team channel %s is not messageable (type %s)",
+        if not isinstance(channel, discord.VoiceChannel):
+            log.error("Faculty Team destination %s is not a voice channel (type %s)",
                       FACULTY_TEAM_CHANNEL, type(channel).__name__)
             return
-        embed = discord.Embed(
-            description="Hello and thanks for contacting our Faculty Team. Please wait momentarily while we review a few things.",
-            colour=discord.Colour(0x246BCE),
-        )
-        embed.set_footer(text="Wisconsin Roleplay | Faculty Team")
-        try:
-            await channel.send(embed=embed, allowed_mentions=NO_PINGS)
-        except discord.HTTPException:
-            log.exception("Could not send Faculty Team greeting in channel %s", FACULTY_TEAM_CHANNEL)
+
+        async with faculty_voice_lock:
+            voice_client = member.guild.voice_client
+            should_disconnect = False
+            try:
+                audio_bytes = await faculty_prompt_audio()
+                if voice_client and voice_client.is_connected():
+                    if voice_client.is_playing():
+                        return
+                    if voice_client.channel.id != channel.id:
+                        await voice_client.move_to(channel)
+                else:
+                    voice_client = await channel.connect(timeout=20, reconnect=False, self_deaf=True)
+                should_disconnect = True
+
+                source = discord.FFmpegOpusAudio(
+                    io.BytesIO(audio_bytes),
+                    executable=imageio_ffmpeg.get_ffmpeg_exe(),
+                    pipe=True,
+                    bitrate=64,
+                    codec="libopus",
+                )
+                playback_finished = asyncio.Event()
+                loop = asyncio.get_running_loop()
+
+                def after_playback(error):
+                    if error:
+                        log.error("Faculty Team voice playback failed: %s", error)
+                    loop.call_soon_threadsafe(playback_finished.set)
+
+                voice_client.play(source, after=after_playback)
+                await asyncio.wait_for(playback_finished.wait(), timeout=30)
+                log.info("Spoke the Faculty Team greeting in voice channel %s", FACULTY_TEAM_CHANNEL)
+            except Exception:
+                log.exception("Could not play the Faculty Team voice greeting")
+            finally:
+                if should_disconnect and voice_client and voice_client.is_connected():
+                    if voice_client.is_playing():
+                        voice_client.stop()
+                    try:
+                        await voice_client.disconnect(force=True)
+                    except discord.HTTPException:
+                        log.exception("Could not disconnect from Faculty Team voice channel %s",
+                                      FACULTY_TEAM_CHANNEL)
 
     async def on_member_join(self, member):
         if member.guild.id != GUILD or member.bot:
