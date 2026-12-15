@@ -23,6 +23,10 @@ GUILD = 1579407108598669435
 DESTINATION = 1579419232490360996
 TRANSCRIPTS = 1579420315329765376
 WELCOME = 1579409676154576971
+DASHBOARD_CHANNEL = 1582202038652112987
+DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
+GROUP_LOCK_URL = "https://www.roblox.com/communities/469039366"
+GROUP_LOCK_EMOJI = 1579420140519559249
 MEMBER = NEW_MEMBER
 TEAMS = {
     "general": ("General Support", 1579408438579044412, "Server questions, technical issues, and help getting started."),
@@ -399,6 +403,60 @@ class SupportButton(discord.ui.Button):
     async def callback(self, interaction):
         if interaction.guild_id == GUILD:
             await interaction.response.send_modal(Request(self.team))
+
+
+class Dashboard(discord.ui.LayoutView):
+    def __init__(self):
+        super().__init__(timeout=None)
+        rules = (
+            "## Game Regulations\n"
+            "> *The following rules must be followed at all times. There are no exceptions. "
+            "Rule violations will result in moderation action.*\n\n"
+            "**Rule 1** `-` RDM (Random Death Match): Do not harm or kill other players without a valid roleplay reason.\n\n"
+            "**Rule 2** `-` FRP (Fail Roleplay): All scenes must be roleplayed realistically, and you may not do anything unrealistic.\n\n"
+            "**Rule 3** `-` VDM (Vehicle Death Match): Do not use vehicles to hit, injure, or kill other players without a valid roleplay reason.\n\n"
+            "**Rule 4** `-` NITRP (No Intention To Roleplay): Do not join or act in the server with no intention of roleplaying properly.\n\n"
+            "**Rule 5** `-` GTA Driving: Drive realistically at all times and follow traffic laws, avoiding reckless stunts or unrealistic speeds.\n\n"
+            "**Rule 6** `-` Whitelisted Usage: Only approved members may use whitelisted vehicles, items, departments, and roles without facing punishment.\n\n"
+            "**Rule 7** `-` Leaving To Avoid Punishment: Do not leave the server during a scene or moderation action to avoid consequences.\n\n"
+            "**Rule 8** `-` No Fear Roleplay: Show realistic fear when your life is in danger, such as being held at gunpoint.\n\n"
+            "**Rule 9** `-` NLR (New Life Rule): After your character dies, forget everything that happened and do not return to the scene.\n\n"
+            "**Rule 10** `-` Abusing Game Mechanics: Do not exploit bugs, glitches, or game features to gain an unfair advantage over others."
+        )
+        group_lock = discord.ui.Button(
+            label="Group Lock",
+            style=discord.ButtonStyle.link,
+            url=GROUP_LOCK_URL,
+            emoji=discord.PartialEmoji(name="group_lock", id=GROUP_LOCK_EMOJI),
+        )
+        self.add_item(discord.ui.Container(
+            discord.ui.MediaGallery(discord.MediaGalleryItem(DASHBOARD_BANNER, description="Wisconsin State Roleplay Dashboard")),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay("Welcome to Wisconsin State Roleplay! Experience realistic scenarios, quality interactions, and immersive roleplay across Wisconsin. Before getting started, please review our regulations and important links below."),
+            discord.ui.Section(discord.ui.TextDisplay("**In-Game**\nIn-game rules and roleplay standards."), accessory=discord.ui.Button(label="🎮", style=discord.ButtonStyle.secondary, disabled=True)),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay(rules),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay("**Quick Links**"),
+            discord.ui.ActionRow(group_lock),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay("-# WSRP Game Dashboard v1"),
+        ))
+
+
+async def publish_dashboard(channel, bot_id):
+    async for post in channel.history(limit=100):
+        if post.author.id != bot_id or not post.components:
+            continue
+        try:
+            view = discord.ui.LayoutView.from_message(post, timeout=None)
+        except (discord.HTTPException, ValueError):
+            continue
+        if any(isinstance(item, discord.ui.TextDisplay) and "WSRP Game Dashboard v1" in item.content
+               for item in view.walk_children()):
+            await post.edit(view=Dashboard(), allowed_mentions=NO_PINGS)
+            return post
+    return await channel.send(view=Dashboard(), allowed_mentions=NO_PINGS)
 
 
 class Assistance(discord.ui.LayoutView):
@@ -814,6 +872,14 @@ class WSRP(discord.Client):
                     continue
                 except discord.HTTPException:
                     log.exception("Could not refresh assistance channel %s", channel.id)
+            dashboard_channel = guild.get_channel(DASHBOARD_CHANNEL)
+            if isinstance(dashboard_channel, discord.TextChannel):
+                try:
+                    await publish_dashboard(dashboard_channel, self.user.id)
+                except discord.HTTPException:
+                    log.exception("Could not publish dashboard in channel %s", DASHBOARD_CHANNEL)
+            else:
+                log.error("Dashboard channel %s is unavailable", DASHBOARD_CHANNEL)
 
     async def update_sessions(self):
         await self.wait_until_ready()
@@ -890,6 +956,20 @@ class WSRP(discord.Client):
         if message.author.bot or not message.guild or message.guild.id != GUILD:
             return
         command = message.content.strip().lower()
+        if command == "$dashboard":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            try:
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+            dashboard_channel = message.guild.get_channel(DASHBOARD_CHANNEL)
+            if isinstance(dashboard_channel, discord.TextChannel):
+                try:
+                    await publish_dashboard(dashboard_channel, self.user.id)
+                except discord.HTTPException:
+                    log.exception("Could not publish dashboard in channel %s", DASHBOARD_CHANNEL)
+            return
         if command and command.split(None, 1)[0] in moderation.COMMANDS:
             await moderation.handle(message, is_staff(message.author, {team[1] for team in TEAMS.values()}))
             return
@@ -981,6 +1061,10 @@ class WSRP(discord.Client):
                     discord.ui.Button(
                         label="Assistance",
                         url=f"https://discord.com/channels/{GUILD}/1579408792754323456",
+                    ),
+                    discord.ui.Button(
+                        label="Dashboard",
+                        url=f"https://discord.com/channels/{GUILD}/{DASHBOARD_CHANNEL}",
                     ),
                 ),
             ))
