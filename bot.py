@@ -54,6 +54,7 @@ async def faculty_prompt_audio(username):
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
 DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-departments-banner.png"
 BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-banner.png"
+WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-whitelisted-banner.png"
 DEPARTMENT_LINKS = (
     ("Wisconsin State Patrol", "<:State_Patrol:1579420300549030029>", "https://discord.gg/kXvhSGDQdK"),
     ("Outagamie Sheriffs Department", "<:SheriffDEP:1579420190058225735>", "https://discord.gg/fZYJrGwReJ"),
@@ -560,6 +561,40 @@ def boutique_panel():
         discord.ui.ActionRow(coming_soon),
         discord.ui.Separator(),
         discord.ui.TextDisplay("-# Wisconsin State Roleplay | Boutique"),
+    ))
+    return view
+
+
+def whitelisted_panel():
+    rules = (
+        "## Unwhitelisted Regulations\n"
+        "All unwhitelisted personnel must follow these regulations while on duty.\n\n"
+        "### Law Enforcement Regulations\n"
+        "- Only the **2015 Bullhorn Prancer** and **2019 Falcon Interceptor Utility** are permitted.\n"
+        "- All vehicles must have a wrap-around push bar.\n"
+        "- Side runners and grapplers are prohibited.\n"
+        "- Excessive or unrealistic emergency lighting is prohibited.\n"
+        "- Ghosted, undercover, and unmarked vehicles are prohibited.\n"
+        "- All vehicles must display an approved police livery.\n"
+        "- All unwhitelisted LEO personnel must use a custom **4##** callsign, choosing any two digits (for example, 401 or 427).\n\n"
+        "### Fire Department Regulations\n"
+        "- **F-##** — Unwhitelisted firefighters.\n"
+        "- All firefighters must use approved uniforms and vehicles.\n"
+        "- Realistic emergency response and proper equipment usage are required.\n\n"
+        "### General Regulations\n"
+        "- All personnel must follow server rules and maintain realistic roleplay.\n"
+        "- Abuse of emergency equipment or departmental authority is prohibited.\n"
+        "- Personnel must follow instructions from staff and department supervisors.\n"
+        "- Failure to comply may result in disciplinary action."
+    )
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.MediaGallery(
+            discord.MediaGalleryItem(WHITELISTED_BANNER, description="Wisconsin State Roleplay Whitelisted Regulations")
+        ),
+        discord.ui.TextDisplay(rules),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("-# Wisconsin State Roleplay | Whitelisted Regulations"),
     ))
     return view
 
@@ -1127,6 +1162,18 @@ class WSRP(discord.Client):
         if message.author.bot or not message.guild or message.guild.id != GUILD:
             return
         command = message.content.strip().lower()
+        if command == "$whitelisted":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            try:
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+            try:
+                await message.channel.send(view=whitelisted_panel(), allowed_mentions=NO_PINGS)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not send whitelisted panel in channel %s", message.channel.id)
+            return
         if command == "$boutique":
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return

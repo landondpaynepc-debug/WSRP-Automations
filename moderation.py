@@ -52,6 +52,7 @@ def help_panel(message):
         "**$sessioninfo**\nPost or refresh the live session information panel.",
         "**$department**\nPost the WSRP department invite links with the departments banner.",
         "**$boutique**\nPost the WSRP boutique panel and its coming-soon notice.",
+        "**$whitelisted**\nPost the unwhitelisted personnel regulations panel.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):
