@@ -408,7 +408,7 @@ class SupportButton(discord.ui.Button):
 class Dashboard(discord.ui.LayoutView):
     def __init__(self):
         super().__init__(timeout=None)
-        rules = (
+        game_rules = (
             "## Game Regulations\n"
             "> *The following rules must be followed at all times. There are no exceptions. "
             "Rule violations will result in moderation action.*\n\n"
@@ -423,6 +423,24 @@ class Dashboard(discord.ui.LayoutView):
             "**Rule 9** `-` NLR (New Life Rule): After your character dies, forget everything that happened and do not return to the scene.\n\n"
             "**Rule 10** `-` Abusing Game Mechanics: Do not exploit bugs, glitches, or game features to gain an unfair advantage over others."
         )
+        discord_rules = (
+            "## Discord Regulations\n"
+            "> *The following rules must be followed at all times; there are no exceptions. "
+            "Rule violations will result in moderation action.*\n\n"
+            "**Rule 1** `-` Respect: Treat all members and staff with respect, and do not harass, insult, or bully anyone.\n\n"
+            "**Rule 2** `-` Discord ToS: Follow [Discord's Terms of Service](https://discord.com/terms) "
+            "and [Community Guidelines](https://discord.com/guidelines) at all times while in this server.\n\n"
+            "**Rule 3** `-` Hate Speech: Racism, discrimination, slurs, and any form of hateful language will not be tolerated here.\n\n"
+            "**Rule 4** `-` NSFW Content: Do not post sexual, graphic, or otherwise inappropriate content in any channel in this server.\n\n"
+            "**Rule 5** `-` Spam: Do not spam messages, emojis, images, or mentions, and avoid excessive caps or flooding the chat.\n\n"
+            "**Rule 6** `-` Advertising: Do not advertise other servers or services, including through direct messages.\n\n"
+            "**Rule 7** `-` Channel Usage: Keep conversations in the correct channels and read each channel's description before posting.\n\n"
+            "**Rule 8** `-` Personal Information: Do not share or request private information, including doxxing, threats, or leaking someone's details.\n\n"
+            "**Rule 9** `-` Drama: Keep arguments and personal disputes out of public channels, and open a ticket if you need help.\n\n"
+            "**Rule 10** `-` Impersonation: Do not impersonate staff, members, or other communities, or use misleading names and avatars.\n\n"
+            "**Rule 11** `-` Ban Evasion: Using alternate accounts to bypass a punishment will result in a permanent ban.\n\n"
+            "**Rule 12** `-` Staff Decisions: Follow staff instructions at all times, and open a ticket to appeal rather than arguing publicly."
+        )
         group_lock = discord.ui.Button(
             label="Group Lock",
             style=discord.ButtonStyle.link,
@@ -431,18 +449,20 @@ class Dashboard(discord.ui.LayoutView):
         )
         self.add_item(discord.ui.Container(
             discord.ui.MediaGallery(discord.MediaGalleryItem(DASHBOARD_BANNER, description="Wisconsin State Roleplay Dashboard")),
+            discord.ui.TextDisplay(
+                "Welcome to Wisconsin State Roleplay! Experience realistic scenarios, quality interactions, and immersive roleplay across Wisconsin. "
+                "Before getting started, please review our regulations and important links below.\n\n"
+                "**In-Game**\nIn-game rules and roleplay standards."
+            ),
             discord.ui.Separator(),
-            discord.ui.TextDisplay("Welcome to Wisconsin State Roleplay! Experience realistic scenarios, quality interactions, and immersive roleplay across Wisconsin. Before getting started, please review our regulations and important links below."),
-            discord.ui.Section(discord.ui.TextDisplay("**In-Game**\nIn-game rules and roleplay standards."), accessory=discord.ui.Button(label="🎮", style=discord.ButtonStyle.secondary, disabled=True)),
+            discord.ui.TextDisplay(game_rules),
             discord.ui.Separator(),
-            discord.ui.TextDisplay(rules),
+            discord.ui.TextDisplay(discord_rules),
             discord.ui.Separator(),
             discord.ui.TextDisplay("**Quick Links**"),
             discord.ui.ActionRow(group_lock),
-            discord.ui.Separator(),
             discord.ui.TextDisplay("-# WSRP Game Dashboard v1"),
         ))
-
 
 async def dashboard_channel(guild):
     channel = guild.get_channel_or_thread(DASHBOARD_CHANNEL)
@@ -471,6 +491,7 @@ async def publish_dashboard(channel, bot_id):
                 allowed_mentions=NO_PINGS,
                 auto_archive_duration=10080,
             )
+            log.info("Created dashboard forum post %s in thread %s", post.id, thread.id)
             return post
         if thread.archived:
             await thread.edit(archived=False)
@@ -485,8 +506,11 @@ async def publish_dashboard(channel, bot_id):
         if any(isinstance(item, discord.ui.TextDisplay) and "WSRP Game Dashboard v1" in item.content
                for item in view.walk_children()):
             await post.edit(view=Dashboard(), allowed_mentions=NO_PINGS)
+            log.info("Updated dashboard post %s in channel %s", post.id, channel.id)
             return post
-    return await channel.send(view=Dashboard(), allowed_mentions=NO_PINGS)
+    post = await channel.send(view=Dashboard(), allowed_mentions=NO_PINGS)
+    log.info("Sent dashboard post %s in channel %s", post.id, channel.id)
+    return post
 
 
 class Assistance(discord.ui.LayoutView):
@@ -906,7 +930,7 @@ class WSRP(discord.Client):
             if destination:
                 try:
                     await publish_dashboard(destination, self.user.id)
-                except discord.HTTPException:
+                except (discord.HTTPException, ValueError):
                     log.exception("Could not publish dashboard in channel %s", DASHBOARD_CHANNEL)
 
     async def update_sessions(self):
@@ -992,11 +1016,21 @@ class WSRP(discord.Client):
             except (discord.Forbidden, discord.NotFound):
                 pass
             destination = await dashboard_channel(message.guild)
-            if destination:
+            if destination is None:
                 try:
-                    await publish_dashboard(destination, self.user.id)
+                    await message.channel.send("I couldn't find the dashboard channel. Please check the configured dashboard channel.", allowed_mentions=NO_PINGS, delete_after=30)
                 except discord.HTTPException:
-                    log.exception("Could not publish dashboard in channel %s", DASHBOARD_CHANNEL)
+                    pass
+                return
+            try:
+                post = await publish_dashboard(destination, self.user.id)
+                await message.channel.send(f"Dashboard sent: {post.jump_url}", allowed_mentions=NO_PINGS, delete_after=20)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not publish dashboard in channel %s", DASHBOARD_CHANNEL)
+                try:
+                    await message.channel.send("I couldn't send the dashboard. Please check my permissions in the dashboard channel.", allowed_mentions=NO_PINGS, delete_after=30)
+                except discord.HTTPException:
+                    pass
             return
         if command and command.split(None, 1)[0] in moderation.COMMANDS:
             await moderation.handle(message, is_staff(message.author, {team[1] for team in TEAMS.values()}))
