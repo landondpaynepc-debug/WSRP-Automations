@@ -444,6 +444,20 @@ class Dashboard(discord.ui.LayoutView):
         ))
 
 
+async def dashboard_channel(guild):
+    channel = guild.get_channel_or_thread(DASHBOARD_CHANNEL)
+    if channel is None:
+        try:
+            channel = await guild.fetch_channel(DASHBOARD_CHANNEL)
+        except discord.HTTPException:
+            log.exception("Could not fetch dashboard channel %s", DASHBOARD_CHANNEL)
+            return None
+    if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+        log.error("Dashboard destination %s is not a text channel or thread", DASHBOARD_CHANNEL)
+        return None
+    return channel
+
+
 async def publish_dashboard(channel, bot_id):
     async for post in channel.history(limit=100):
         if post.author.id != bot_id or not post.components:
@@ -872,14 +886,12 @@ class WSRP(discord.Client):
                     continue
                 except discord.HTTPException:
                     log.exception("Could not refresh assistance channel %s", channel.id)
-            dashboard_channel = guild.get_channel(DASHBOARD_CHANNEL)
-            if isinstance(dashboard_channel, discord.TextChannel):
+            destination = await dashboard_channel(guild)
+            if destination:
                 try:
-                    await publish_dashboard(dashboard_channel, self.user.id)
+                    await publish_dashboard(destination, self.user.id)
                 except discord.HTTPException:
                     log.exception("Could not publish dashboard in channel %s", DASHBOARD_CHANNEL)
-            else:
-                log.error("Dashboard channel %s is unavailable", DASHBOARD_CHANNEL)
 
     async def update_sessions(self):
         await self.wait_until_ready()
@@ -963,10 +975,10 @@ class WSRP(discord.Client):
                 await message.delete()
             except (discord.Forbidden, discord.NotFound):
                 pass
-            dashboard_channel = message.guild.get_channel(DASHBOARD_CHANNEL)
-            if isinstance(dashboard_channel, discord.TextChannel):
+            destination = await dashboard_channel(message.guild)
+            if destination:
                 try:
-                    await publish_dashboard(dashboard_channel, self.user.id)
+                    await publish_dashboard(destination, self.user.id)
                 except discord.HTTPException:
                     log.exception("Could not publish dashboard in channel %s", DASHBOARD_CHANNEL)
             return
@@ -1046,8 +1058,14 @@ class WSRP(discord.Client):
                 log.exception("Could not assign the member role to %s", member.id)
         else:
             log.error("Member role %s is missing", MEMBER)
-        channel = member.guild.get_channel(WELCOME)
-        if isinstance(channel, discord.TextChannel):
+        channel = member.guild.get_channel_or_thread(WELCOME)
+        if channel is None:
+            try:
+                channel = await member.guild.fetch_channel(WELCOME)
+            except discord.HTTPException:
+                log.exception("Could not fetch welcome channel %s", WELCOME)
+                return
+        if isinstance(channel, (discord.TextChannel, discord.Thread)):
             view = discord.ui.LayoutView()
             count = member.guild.member_count
             count_label = f"Members: {count:,}" if count is not None else "Members: unavailable"
@@ -1068,9 +1086,13 @@ class WSRP(discord.Client):
                     ),
                 ),
             ))
-            await channel.send(view=view, allowed_mentions=discord.AllowedMentions(users=[member]))
+            try:
+                await channel.send(view=view, allowed_mentions=discord.AllowedMentions(users=[member]))
+                log.info("Sent welcome message for %s in channel %s", member.id, WELCOME)
+            except discord.HTTPException:
+                log.exception("Could not send welcome message for %s in channel %s", member.id, WELCOME)
         else:
-            log.error("Welcome channel %s is unavailable", WELCOME)
+            log.error("Welcome destination %s is not a text channel or thread", WELCOME)
 
 
 if __name__ == "__main__":
