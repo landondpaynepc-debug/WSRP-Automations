@@ -7,14 +7,14 @@ from verification import LEDGER_TOPIC
 
 # command: required Discord permission, syntax, description
 ACTIONS = {
-    ".timeout": ("moderate_members", "@member 10m <reason>", "Temporarily restrict a member’s messages and voice activity."),
-    ".untimeout": ("moderate_members", "@member <reason>", "Lift an active timeout."),
-    ".kick": ("kick_members", "@member <reason>", "Remove a member from the server."),
-    ".ban": ("ban_members", "@member <reason>", "Ban a current member and preserve message history."),
-    ".unban": ("ban_members", "user_id <reason>", "Allow a banned user to rejoin."),
-    ".purge": ("manage_messages", "count", "Clear up to 100 recent messages. Pinned messages and interactive panels are preserved."),
+    "$timeout": ("moderate_members", "@member 10m <reason>", "Temporarily restrict a member’s messages and voice activity."),
+    "$untimeout": ("moderate_members", "@member <reason>", "Lift an active timeout."),
+    "$kick": ("kick_members", "@member <reason>", "Remove a member from the server."),
+    "$ban": ("ban_members", "@member <reason>", "Ban a current member and preserve message history."),
+    "$unban": ("ban_members", "user_id <reason>", "Allow a banned user to rejoin."),
+    "$purge": ("manage_messages", "count", "Clear up to 100 recent messages. Pinned messages and interactive panels are preserved."),
 }
-COMMANDS = set(ACTIONS) | {".cmds", ".commands", ".say"}
+COMMANDS = set(ACTIONS) | {"$cmds", "$commands", "$say"}
 
 
 class UsageError(Exception):
@@ -45,45 +45,45 @@ def permissions(message, member, permission):
 
 def help_panel(message):
     sections = [
-        "**.assistance**\nPost or refresh the member assistance panel in this channel.",
-        "**.ssu**\nAnnounce that the ER:LC session is starting.",
-        "**.ssd**\nAnnounce session shutdown and request the ER:LC server shutdown.",
-        "**.ssv** · `.svv`\nStart a session vote. Members can vote using the button.",
-        "**.sessioninfo**\nPost or refresh the live session information panel.",
+        "**$assistance**\nPost or refresh the member assistance panel in this channel.",
+        "**$ssu**\nAnnounce that the ER:LC session is starting.",
+        "**$ssd**\nAnnounce session shutdown and request the ER:LC server shutdown.",
+        "**$ssv** · `$svv`\nStart a session vote. Members can vote using the button.",
+        "**$sessioninfo**\nPost or refresh the live session information panel.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):
             sections.append(f"**{name}** · `{syntax}`\n{description}")
-    sections.append("**.say** · `<message>`\nPost a message as the bot in this channel.")
-    sections.append("**.verify**\nPost the Roblox verification panel in this channel. Requires Manage Server or Administrator.")
-    sections.append("**.verify lock**\nRestrict public channels to verified members. Requires Administrator.")
+    sections.append("**$say** · `<message>`\nPost a message as the bot in this channel.")
+    sections.append("**$verify**\nPost the Roblox verification panel in this channel. Requires Manage Server or Administrator.")
+    sections.append("**$verify lock**\nRestrict public channels to verified members. Requires Administrator.")
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
         discord.ui.TextDisplay("## Staff Commands\nWisconsin State Roleplay"),
         discord.ui.Separator(),
         discord.ui.TextDisplay("\n\n".join(sections)),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Session and assistance commands require WSRP staff access. Verification commands require Manage Server; .verify lock requires Administrator. Member actions require a reason for the server audit log."),
+        discord.ui.TextDisplay("-# Session and assistance commands require WSRP staff access. Verification commands require Manage Server; $verify lock requires Administrator. Member actions require a reason for the server audit log."),
     ))
     return view
 
 async def execute(message, name, args):
     guild = message.guild
-    if name == ".purge":
+    if name == "$purge":
         if (getattr(message.channel, "topic", None) or "") == LEDGER_TOPIC:
             raise UsageError("Verification records are protected from bulk deletion.")
         if not re.fullmatch(r"[1-9][0-9]?|100", args):
-            raise UsageError("Use `.purge 1` through `.purge 100`.")
+            raise UsageError("Use `$purge 1` through `$purge 100`.")
         removed = await message.channel.purge(limit=int(args), before=message, check=lambda m: not m.pinned and not m.components,
                                              reason=f"WSRP cleanup by {message.author.id}")
         return f"Cleared {len(removed)} message(s) in this channel."
-    parts = args.split(None, 2 if name == ".timeout" else 1)
-    if len(parts) != (3 if name == ".timeout" else 2):
+    parts = args.split(None, 2 if name == "$timeout" else 1)
+    if len(parts) != (3 if name == "$timeout" else 2):
         raise UsageError(f"Usage: `{name} {ACTIONS[name][1]}`")
     target_id = user_id(parts[0])
-    interval = duration(parts[1]) if name == ".timeout" else None
+    interval = duration(parts[1]) if name == "$timeout" else None
     reason = f"WSRP moderator {message.author.id}: {parts[-1]}"[:500]
-    if name == ".unban":
+    if name == "$unban":
         await guild.unban(discord.Object(id=target_id), reason=reason)
         return f"Unbanned user `{target_id}`."
     member = guild.get_member(target_id) or await guild.fetch_member(target_id)
@@ -93,17 +93,17 @@ async def execute(message, name, args):
         raise UsageError("You can only moderate members below your highest role.")
     if member.top_role >= guild.me.top_role:
         raise UsageError("The bot’s role must be above the target member’s highest role.")
-    if name in (".timeout", ".untimeout") and (member.bot or member.guild_permissions.administrator):
+    if name in ("$timeout", "$untimeout") and (member.bot or member.guild_permissions.administrator):
         raise UsageError("Discord prevents timeouts for this account.")
-    if name == ".timeout":
+    if name == "$timeout":
         await member.timeout(interval, reason=reason)
         return f"Timed out {member.mention} for {parts[1].lower()}."
-    if name == ".untimeout":
+    if name == "$untimeout":
         if not member.is_timed_out():
             raise UsageError("This member has no active timeout.")
         await member.timeout(None, reason=reason)
         return f"Removed the timeout for {member.mention}."
-    if name == ".kick":
+    if name == "$kick":
         await member.kick(reason=reason)
         return f"Kicked {member.mention}."
     await guild.ban(member, delete_message_seconds=0, reason=reason)
@@ -119,15 +119,15 @@ async def handle(message, staff):
         pass
     if not staff:
         return
-    if name in (".cmds", ".commands"):
+    if name in ("$cmds", "$commands"):
         await message.channel.send(view=help_panel(message), allowed_mentions=discord.AllowedMentions.none())
         return
-    if name == ".say":
+    if name == "$say":
         body = rest[0] if rest else ""
         if getattr(message.channel, "topic", None) == LEDGER_TOPIC:
-            feedback = "Use .say outside the verification records channel."
+            feedback = "Use $say outside the verification records channel."
         elif not body:
-            feedback = "Usage: `.say <message>`"
+            feedback = "Usage: `$say <message>`"
         elif len(body.encode("utf-16-le")) // 2 > 2000:
             feedback = "Keep the message within Discord’s 2,000-character limit."
         else:
