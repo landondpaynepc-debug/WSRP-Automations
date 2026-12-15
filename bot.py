@@ -1202,7 +1202,6 @@ class WSRP(discord.Client):
                     before_options="-f mp3",
                     pipe=True,
                     bitrate=64,
-                    codec="libopus",
                 )
                 playback_finished = asyncio.Event()
                 loop = asyncio.get_running_loop()
