@@ -264,7 +264,7 @@ async def lock_channels(message):
         await records.load(guild)
         panel = guild.get_channel(records.panel)
     if not verified or not pending or not isinstance(panel, discord.TextChannel):
-        return await message.channel.send("Post the verification panel with `.verify` and check both role IDs before locking channels.")
+        return await message.channel.send("Post the verification panel with `$verify` and check both role IDs before locking channels.")
     if channel_lock.locked():
         return await message.channel.send("A verification lock is already in progress.")
     if not isinstance(message.channel, discord.TextChannel):
@@ -280,7 +280,7 @@ async def lock_channels(message):
                 overwrite.view_channel = overwrite.read_message_history = True
                 entry[target] = overwrite
             await panel.edit(overwrites=entry, reason="Keep the WSRP verification entrance accessible")
-        channels = await guild.fetch_channels()
+        channels = guild.channels
         categories = [c for c in channels if isinstance(c, discord.CategoryChannel)]
         by_id = {c.id: c for c in categories}
         independent = [c for c in channels if not isinstance(c, discord.CategoryChannel)
