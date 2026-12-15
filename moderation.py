@@ -51,6 +51,7 @@ def help_panel(message):
         "**$ssv** · `$svv`\nStart a session vote. Members can vote using the button.",
         "**$sessioninfo**\nPost or refresh the live session information panel.",
         "**$department**\nPost the WSRP department invite links with the departments banner.",
+        "**$boutique**\nPost the WSRP boutique panel and its coming-soon notice.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):

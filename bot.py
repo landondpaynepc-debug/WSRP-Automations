@@ -53,6 +53,7 @@ async def faculty_prompt_audio(username):
     return faculty_audio_cache[prompt]
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
 DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-departments-banner.png"
+BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-banner.png"
 DEPARTMENT_LINKS = (
     ("Wisconsin State Patrol", "<:State_Patrol:1579420300549030029>", "https://discord.gg/kXvhSGDQdK"),
     ("Outagamie Sheriffs Department", "<:SheriffDEP:1579420190058225735>", "https://discord.gg/fZYJrGwReJ"),
@@ -535,6 +536,30 @@ def departments_panel():
         discord.ui.TextDisplay(links),
         discord.ui.Separator(),
         discord.ui.TextDisplay("-# Wisconsin State Roleplay | Department Links"),
+    ))
+    return view
+
+
+def boutique_panel():
+    coming_soon = discord.ui.Select(
+        placeholder="COMING SOON",
+        options=[discord.SelectOption(label="Coming Soon", value="coming_soon")],
+        disabled=True,
+    )
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.MediaGallery(
+            discord.MediaGalleryItem(BOUTIQUE_BANNER, description="Wisconsin State Roleplay Boutique")
+        ),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay(
+            "Support Wisconsin State Roleplay! Boutique perks and server advertisements are coming soon. "
+            "Please check back later."
+        ),
+        discord.ui.Separator(),
+        discord.ui.ActionRow(coming_soon),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("-# Wisconsin State Roleplay | Boutique"),
     ))
     return view
 
@@ -1102,6 +1127,18 @@ class WSRP(discord.Client):
         if message.author.bot or not message.guild or message.guild.id != GUILD:
             return
         command = message.content.strip().lower()
+        if command == "$boutique":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            try:
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+            try:
+                await message.channel.send(view=boutique_panel(), allowed_mentions=NO_PINGS)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not send boutique panel in channel %s", message.channel.id)
+            return
         if command == "$department":
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return
