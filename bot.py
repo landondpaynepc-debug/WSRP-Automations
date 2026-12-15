@@ -422,39 +422,39 @@ class DashboardRulesButton(discord.ui.Button):
 class Dashboard(discord.ui.LayoutView):
     def __init__(self):
         super().__init__(timeout=None)
-            game_rules = (
-                "## Game Regulations\n"
-                "> *The following rules must be followed at all times. There are no exceptions. "
-                "Rule violations will result in moderation action.*\n\n"
-                "**Rule 1** `-` RDM (Random Death Match): Do not harm or kill other players without a valid roleplay reason.\n\n"
-                "**Rule 2** `-` FRP (Fail Roleplay): All scenes must be roleplayed realistically, and you may not do anything unrealistic.\n\n"
-                "**Rule 3** `-` VDM (Vehicle Death Match): Do not use vehicles to hit, injure, or kill other players without a valid roleplay reason.\n\n"
-                "**Rule 4** `-` NITRP (No Intention To Roleplay): Do not join or act in the server with no intention of roleplaying properly.\n\n"
-                "**Rule 5** `-` GTA Driving: Drive realistically at all times and follow traffic laws, avoiding reckless stunts or unrealistic speeds.\n\n"
-                "**Rule 6** `-` Whitelisted Usage: Only approved members may use whitelisted vehicles, items, departments, and roles without facing punishment.\n\n"
-                "**Rule 7** `-` Leaving To Avoid Punishment: Do not leave the server during a scene or moderation action to avoid consequences.\n\n"
-                "**Rule 8** `-` No Fear Roleplay: Show realistic fear when your life is in danger, such as being held at gunpoint.\n\n"
-                "**Rule 9** `-` NLR (New Life Rule): After your character dies, forget everything that happened and do not return to the scene.\n\n"
-                "**Rule 10** `-` Abusing Game Mechanics: Do not exploit bugs, glitches, or game features to gain an unfair advantage over others."
-            )
-            discord_rules = (
-                "## Discord Regulations\n"
-                "> *The following rules must be followed at all times; there are no exceptions. "
-                "Rule violations will result in moderation action.*\n\n"
-                "**Rule 1** `-` Respect: Treat all members and staff with respect, and do not harass, insult, or bully anyone.\n\n"
-                "**Rule 2** `-` Discord ToS: Follow [Discord's Terms of Service](https://discord.com/terms) "
-                "and [Community Guidelines](https://discord.com/guidelines) at all times while in this server.\n\n"
-                "**Rule 3** `-` Hate Speech: Racism, discrimination, slurs, and any form of hateful language will not be tolerated here.\n\n"
-                "**Rule 4** `-` NSFW Content: Do not post sexual, graphic, or otherwise inappropriate content in any channel in this server.\n\n"
-                "**Rule 5** `-` Spam: Do not spam messages, emojis, images, or mentions, and avoid excessive caps or flooding the chat.\n\n"
-                "**Rule 6** `-` Advertising: Do not advertise other servers or services, including through direct messages.\n\n"
-                "**Rule 7** `-` Channel Usage: Keep conversations in the correct channels and read each channel's description before posting.\n\n"
-                "**Rule 8** `-` Personal Information: Do not share or request private information, including doxxing, threats, or leaking someone's details.\n\n"
-                "**Rule 9** `-` Drama: Keep arguments and personal disputes out of public channels, and open a ticket if you need help.\n\n"
-                "**Rule 10** `-` Impersonation: Do not impersonate staff, members, or other communities, or use misleading names and avatars.\n\n"
-                "**Rule 11** `-` Ban Evasion: Using alternate accounts to bypass a punishment will result in a permanent ban.\n\n"
-                "**Rule 12** `-` Staff Decisions: Follow staff instructions at all times, and open a ticket to appeal rather than arguing publicly."
-            )
+        game_rules = (
+            "## Game Regulations\n"
+            "> *The following rules must be followed at all times. There are no exceptions. "
+            "Rule violations will result in moderation action.*\n\n"
+            "**Rule 1** `-` RDM (Random Death Match): Do not harm or kill other players without a valid roleplay reason.\n\n"
+            "**Rule 2** `-` FRP (Fail Roleplay): All scenes must be roleplayed realistically, and you may not do anything unrealistic.\n\n"
+            "**Rule 3** `-` VDM (Vehicle Death Match): Do not use vehicles to hit, injure, or kill other players without a valid roleplay reason.\n\n"
+            "**Rule 4** `-` NITRP (No Intention To Roleplay): Do not join or act in the server with no intention of roleplaying properly.\n\n"
+            "**Rule 5** `-` GTA Driving: Drive realistically at all times and follow traffic laws, avoiding reckless stunts or unrealistic speeds.\n\n"
+            "**Rule 6** `-` Whitelisted Usage: Only approved members may use whitelisted vehicles, items, departments, and roles without facing punishment.\n\n"
+            "**Rule 7** `-` Leaving To Avoid Punishment: Do not leave the server during a scene or moderation action to avoid consequences.\n\n"
+            "**Rule 8** `-` No Fear Roleplay: Show realistic fear when your life is in danger, such as being held at gunpoint.\n\n"
+            "**Rule 9** `-` NLR (New Life Rule): After your character dies, forget everything that happened and do not return to the scene.\n\n"
+            "**Rule 10** `-` Abusing Game Mechanics: Do not exploit bugs, glitches, or game features to gain an unfair advantage over others."
+        )
+        discord_rules = (
+            "## Discord Regulations\n"
+            "> *The following rules must be followed at all times; there are no exceptions. "
+            "Rule violations will result in moderation action.*\n\n"
+            "**Rule 1** `-` Respect: Treat all members and staff with respect, and do not harass, insult, or bully anyone.\n\n"
+            "**Rule 2** `-` Discord ToS: Follow [Discord's Terms of Service](https://discord.com/terms) "
+            "and [Community Guidelines](https://discord.com/guidelines) at all times while in this server.\n\n"
+            "**Rule 3** `-` Hate Speech: Racism, discrimination, slurs, and any form of hateful language will not be tolerated here.\n\n"
+            "**Rule 4** `-` NSFW Content: Do not post sexual, graphic, or otherwise inappropriate content in any channel in this server.\n\n"
+            "**Rule 5** `-` Spam: Do not spam messages, emojis, images, or mentions, and avoid excessive caps or flooding the chat.\n\n"
+            "**Rule 6** `-` Advertising: Do not advertise other servers or services, including through direct messages.\n\n"
+            "**Rule 7** `-` Channel Usage: Keep conversations in the correct channels and read each channel's description before posting.\n\n"
+            "**Rule 8** `-` Personal Information: Do not share or request private information, including doxxing, threats, or leaking someone's details.\n\n"
+            "**Rule 9** `-` Drama: Keep arguments and personal disputes out of public channels, and open a ticket if you need help.\n\n"
+            "**Rule 10** `-` Impersonation: Do not impersonate staff, members, or other communities, or use misleading names and avatars.\n\n"
+            "**Rule 11** `-` Ban Evasion: Using alternate accounts to bypass a punishment will result in a permanent ban.\n\n"
+            "**Rule 12** `-` Staff Decisions: Follow staff instructions at all times, and open a ticket to appeal rather than arguing publicly."
+        )
         group_lock = discord.ui.Button(
             label="Group Lock",
             style=discord.ButtonStyle.link,
