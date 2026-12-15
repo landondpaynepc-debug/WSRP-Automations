@@ -1213,6 +1213,26 @@ class WSRP(discord.Client):
                     len(audio_bytes),
                 )
 
+                transport = getattr(voice_client, "_connection", None)
+                if transport is None:
+                    raise RuntimeError("Discord voice transport is unavailable after connecting.")
+                encryption_deadline = time.monotonic() + 10
+                while not getattr(transport, "can_encrypt", False):
+                    if time.monotonic() >= encryption_deadline:
+                        protocol = getattr(transport, "dave_protocol_version", 0)
+                        session = getattr(transport, "dave_session", None)
+                        session_ready = getattr(session, "ready", False)
+                        raise RuntimeError(
+                            f"Discord voice encryption did not become ready "
+                            f"(DAVE protocol={protocol}, session_ready={session_ready})."
+                        )
+                    await asyncio.sleep(0.1)
+                log.warning(
+                    "Faculty voice transport ready: DAVE protocol=%s can_encrypt=%s",
+                    getattr(transport, "dave_protocol_version", "unknown"),
+                    getattr(transport, "can_encrypt", "unknown"),
+                )
+
                 source = discord.FFmpegOpusAudio(
                     io.BytesIO(audio_bytes),
                     executable=imageio_ffmpeg.get_ffmpeg_exe(),
