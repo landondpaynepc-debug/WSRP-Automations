@@ -267,14 +267,19 @@ async def lock_channels(message):
         return await message.channel.send("Post the verification panel with `.verify` and check both role IDs before locking channels.")
     if channel_lock.locked():
         return await message.channel.send("A verification lock is already in progress.")
+    if not isinstance(message.channel, discord.TextChannel):
+        return await message.channel.send("Run `$verify lock` in a regular text channel so that channel can be excluded.")
+    excluded = message.channel
+    excluded_overwrites = excluded.overwrites
     async with channel_lock:
-        # Unsync the entry channel before changing its category. Preserve all other permissions.
-        entry = panel.overwrites
-        for target in (pending, verified, guild.me):
-            overwrite = panel.overwrites_for(target)
-            overwrite.view_channel = overwrite.read_message_history = True
-            entry[target] = overwrite
-        await panel.edit(overwrites=entry, reason="Keep the WSRP verification entrance accessible")
+        # Keep the verification entrance accessible unless it is the command channel.
+        if panel.id != excluded.id:
+            entry = panel.overwrites
+            for target in (pending, verified, guild.me):
+                overwrite = panel.overwrites_for(target)
+                overwrite.view_channel = overwrite.read_message_history = True
+                entry[target] = overwrite
+            await panel.edit(overwrites=entry, reason="Keep the WSRP verification entrance accessible")
         channels = await guild.fetch_channels()
         categories = [c for c in channels if isinstance(c, discord.CategoryChannel)]
         by_id = {c.id: c for c in categories}
@@ -283,7 +288,7 @@ async def lock_channels(message):
                             or c.category_id not in by_id or c.overwrites != by_id[c.category_id].overwrites)]
         failed, updated = [], 0
         for ch in independent + categories:
-            if ch.id in (panel.id, records.channel.id):
+            if ch.id in (excluded.id, panel.id, records.channel.id):
                 continue
             if not ch.permissions_for(guild.default_role).view_channel:
                 restricted = ch.overwrites_for(pending)
@@ -311,7 +316,14 @@ async def lock_channels(message):
                 updated += 1
             except discord.HTTPException:
                 failed.append(str(ch.id))
-        result = f"Verification lock updated {updated} public channels or categories. Synced channels inherit their category. Members can verify in {panel.mention}."
+        # A synced channel inherits category changes, so restore its original overwrites last.
+        if excluded.category_id in by_id and excluded.overwrites != excluded_overwrites:
+            try:
+                await excluded.edit(overwrites=excluded_overwrites,
+                                    reason="Exclude the command channel from the verification lock")
+            except discord.HTTPException:
+                failed.append(str(excluded.id))
+        result = f"Verification lock updated {updated} public channels or categories, excluding {excluded.mention}. Synced channels inherit their category. Members can verify in {panel.mention}."
         if failed:
             result += "\nCould not update: " + ", ".join(failed)
         await message.channel.send(result[:2000])
