@@ -1182,6 +1182,14 @@ class WSRP(discord.Client):
                       FACULTY_TEAM_CHANNEL, type(channel).__name__)
             return
 
+        bot_member = member.guild.me
+        permissions = channel.permissions_for(bot_member) if bot_member else None
+        log.warning(
+            "Faculty voice access check: connect=%s speak=%s",
+            permissions.connect if permissions else "unknown",
+            permissions.speak if permissions else "unknown",
+        )
+
         async with faculty_voice_lock:
             voice_client = member.guild.voice_client
             should_disconnect = False
@@ -1195,6 +1203,15 @@ class WSRP(discord.Client):
                 else:
                     voice_client = await channel.connect(timeout=20, reconnect=False, self_deaf=True)
                 should_disconnect = True
+                bot_voice_state = bot_member.voice if bot_member else None
+                log.warning(
+                    "Faculty voice state after connect: muted=%s self_muted=%s deafened=%s self_deafened=%s audio_bytes=%s",
+                    bot_voice_state.mute if bot_voice_state else "unknown",
+                    bot_voice_state.self_mute if bot_voice_state else "unknown",
+                    bot_voice_state.deaf if bot_voice_state else "unknown",
+                    bot_voice_state.self_deaf if bot_voice_state else "unknown",
+                    len(audio_bytes),
+                )
 
                 source = discord.FFmpegOpusAudio(
                     io.BytesIO(audio_bytes),
