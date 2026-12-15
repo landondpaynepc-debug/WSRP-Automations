@@ -45,25 +45,25 @@ def permissions(message, member, permission):
 
 def help_panel(message):
     sections = [
-        "**.assistance**\\nPost or refresh the member assistance panel in this channel.",
-        "**.ssu**\\nAnnounce that the ER:LC session is starting.",
-        "**.ssd**\\nAnnounce session shutdown and request the ER:LC server shutdown.",
-        "**.ssv** · `.svv`\\nStart a session vote. Members can vote using the button.",
-        "**.sessioninfo**\\nPost or refresh the live session information panel.",
+        "**.assistance**\nPost or refresh the member assistance panel in this channel.",
+        "**.ssu**\nAnnounce that the ER:LC session is starting.",
+        "**.ssd**\nAnnounce session shutdown and request the ER:LC server shutdown.",
+        "**.ssv** · `.svv`\nStart a session vote. Members can vote using the button.",
+        "**.sessioninfo**\nPost or refresh the live session information panel.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):
-            sections.append(f"**{name}** · `{syntax}`\\n{description}")
-    sections.append("**.say** · `<message>`\\nPost a message as the bot in this channel.")
+            sections.append(f"**{name}** · `{syntax}`\n{description}")
+    sections.append("**.say** · `<message>`\nPost a message as the bot in this channel.")
     if message.author.guild_permissions.administrator or message.author.guild_permissions.manage_guild:
-        sections.append("**.verify**\\nPost the Roblox verification panel in this channel.")
+        sections.append("**.verify**\nPost the Roblox verification panel in this channel.")
     if message.author.guild_permissions.administrator:
-        sections.append("**.verify lock**\\nRestrict public channels to verified members.")
+        sections.append("**.verify lock**\nRestrict public channels to verified members.")
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay("## Staff Commands\\nWisconsin State Roleplay"),
+        discord.ui.TextDisplay("## Staff Commands\nWisconsin State Roleplay"),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("\\n\\n".join(sections)),
+        discord.ui.TextDisplay("\n\n".join(sections)),
         discord.ui.Separator(),
         discord.ui.TextDisplay("-# Session and assistance commands require WSRP staff access. Verification commands require Manage Server; .verify lock requires Administrator. Member actions require a reason for the server audit log."),
     ))
