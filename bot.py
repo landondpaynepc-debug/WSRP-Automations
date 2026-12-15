@@ -38,6 +38,7 @@ NO_PINGS = discord.AllowedMentions.none()
 opening = set()
 closing = set()
 log = logging.getLogger("wsrp")
+log.setLevel(logging.INFO)
 
 
 SESSION_REFRESH = "wsrp:sessions:refresh:v1"
