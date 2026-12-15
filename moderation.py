@@ -44,20 +44,30 @@ def permissions(message, member, permission):
 
 
 def help_panel(message):
-    sections = ["**.say** · `<message>`\nPost a message as the bot in this channel."]
+    sections = [
+        "**.assistance**\\nPost or refresh the member assistance panel in this channel.",
+        "**.ssu**\\nAnnounce that the ER:LC session is starting.",
+        "**.ssd**\\nAnnounce session shutdown and request the ER:LC server shutdown.",
+        "**.ssv** · `.svv`\\nStart a session vote. Members can vote using the button.",
+        "**.sessioninfo**\\nPost or refresh the live session information panel.",
+    ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):
-            sections.append(f"**{name}** · `{syntax}`\n{description}")
+            sections.append(f"**{name}** · `{syntax}`\\n{description}")
+    sections.append("**.say** · `<message>`\\nPost a message as the bot in this channel.")
+    if message.author.guild_permissions.administrator or message.author.guild_permissions.manage_guild:
+        sections.append("**.verify**\\nPost the Roblox verification panel in this channel.")
+    if message.author.guild_permissions.administrator:
+        sections.append("**.verify lock**\\nRestrict public channels to verified members.")
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay("## Staff Moderation\nWisconsin State Roleplay"),
+        discord.ui.TextDisplay("## Staff Commands\\nWisconsin State Roleplay"),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("\n\n".join(sections) or "Your current permissions do not include any moderation actions here."),
+        discord.ui.TextDisplay("\\n\\n".join(sections)),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Use a Discord mention or user ID. Member actions require a reason for the server audit log."),
+        discord.ui.TextDisplay("-# Session and assistance commands require WSRP staff access. Verification commands require Manage Server; .verify lock requires Administrator. Member actions require a reason for the server audit log."),
     ))
     return view
-
 
 async def execute(message, name, args):
     guild = message.guild
