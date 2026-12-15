@@ -409,7 +409,7 @@ class SupportButton(discord.ui.Button):
 
 class DashboardRulesButton(discord.ui.Button):
     def __init__(self, *, label, custom_id, content):
-        super().__init__(label=label, style=discord.ButtonStyle.primary, custom_id=custom_id)
+        super().__init__(label=label, style=discord.ButtonStyle.secondary, custom_id=custom_id)
         self.rules_content = content
 
     async def callback(self, interaction):
@@ -518,6 +518,9 @@ async def publish_dashboard(channel, bot_id):
         if thread.archived:
             await thread.edit(archived=False)
         return await publish_dashboard(thread, bot_id)
+
+    markers = ("WSRP Game Dashboard v1", "WSRP Community Dashboard")
+    dashboard_posts = []
     async for post in channel.history(limit=100):
         if post.author.id != bot_id or not post.components:
             continue
@@ -525,15 +528,30 @@ async def publish_dashboard(channel, bot_id):
             view = discord.ui.LayoutView.from_message(post, timeout=None)
         except (discord.HTTPException, ValueError):
             continue
-        if any(isinstance(item, discord.ui.TextDisplay) and "WSRP Game Dashboard v1" in item.content
-               for item in view.walk_children()):
-            await post.edit(view=Dashboard(), allowed_mentions=NO_PINGS)
-            log.info("Updated dashboard post %s in channel %s", post.id, channel.id)
-            return post
+        if any(
+            isinstance(item, discord.ui.TextDisplay)
+            and any(marker in item.content for marker in markers)
+            for item in view.walk_children()
+        ):
+            dashboard_posts.append(post)
+
+    if dashboard_posts:
+        current = dashboard_posts[0]
+        await current.edit(view=Dashboard(), allowed_mentions=NO_PINGS)
+        for duplicate in dashboard_posts[1:]:
+            try:
+                await duplicate.delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException:
+                log.exception("Could not delete duplicate dashboard post %s", duplicate.id)
+        log.info("Updated dashboard post %s and removed %s duplicate(s) in channel %s",
+                 current.id, len(dashboard_posts) - 1, channel.id)
+        return current
+
     post = await channel.send(view=Dashboard(), allowed_mentions=NO_PINGS)
     log.info("Sent dashboard post %s in channel %s", post.id, channel.id)
     return post
-
 
 class Assistance(discord.ui.LayoutView):
     def __init__(self):
