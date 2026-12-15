@@ -454,7 +454,6 @@ class DashboardRulesButton(discord.ui.Button):
         embed = discord.Embed(
             title=heading.removeprefix("## ").strip(),
             description=rules,
-            color=discord.Color.blue(),
         )
         await interaction.response.send_message(
             embed=embed,
