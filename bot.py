@@ -27,28 +27,30 @@ TRANSCRIPTS = 1579420315329765376
 WELCOME = 1579409676154576971
 DASHBOARD_CHANNEL = 1579408311378509835
 FACULTY_TEAM_CHANNEL = 1582202038652112987
-FACULTY_PROMPT = "Hello and thanks for contacting our Faculty Team. Please wait momentarily while we review a few things."
+FACULTY_PROMPT = "Hello {username} and thanks for contacting our Faculty Team. Please wait momentarily while we review a few things"
 FACULTY_TTS_VOICE = "en-US-GuyNeural"
 faculty_voice_lock = asyncio.Lock()
 faculty_audio_lock = asyncio.Lock()
-faculty_audio_cache = None
+faculty_audio_cache = {}
 
 
-async def faculty_prompt_audio():
-    global faculty_audio_cache
-    if faculty_audio_cache is not None:
-        return faculty_audio_cache
+async def faculty_prompt_audio(username):
+    prompt = FACULTY_PROMPT.format(username=username)
+    if prompt in faculty_audio_cache:
+        return faculty_audio_cache[prompt]
     async with faculty_audio_lock:
-        if faculty_audio_cache is None:
+        if prompt not in faculty_audio_cache:
             audio = io.BytesIO()
-            communicator = edge_tts.Communicate(FACULTY_PROMPT, FACULTY_TTS_VOICE)
+            communicator = edge_tts.Communicate(prompt, FACULTY_TTS_VOICE)
             async for chunk in communicator.stream():
                 if chunk.get("type") == "audio":
                     audio.write(chunk.get("data", b""))
             if not audio.tell():
                 raise RuntimeError("Text-to-speech returned no audio.")
-            faculty_audio_cache = audio.getvalue()
-    return faculty_audio_cache
+            faculty_audio_cache[prompt] = audio.getvalue()
+            if len(faculty_audio_cache) > 32:
+                faculty_audio_cache.pop(next(iter(faculty_audio_cache)))
+    return faculty_audio_cache[prompt]
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
 GROUP_LOCK_URL = "https://www.roblox.com/communities/469039366"
 GROUP_LOCK_EMOJI = 1579420140519559249
@@ -1194,7 +1196,7 @@ class WSRP(discord.Client):
             voice_client = member.guild.voice_client
             should_disconnect = False
             try:
-                audio_bytes = await faculty_prompt_audio()
+                audio_bytes = await faculty_prompt_audio(member.display_name or member.name)
                 if voice_client and voice_client.is_connected():
                     if voice_client.is_playing():
                         return
