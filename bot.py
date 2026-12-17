@@ -67,7 +67,7 @@ DEPARTMENT_LINKS = (
     ("NC Department Of Transportation", "<:DOT:1582950393279807560>", "https://discord.gg/TyUqZE5VCa"),
 )
 GROUP_LOCK_URL = "https://www.roblox.com/communities/469039366"
-GROUP_LOCK_EMOJI = 1579420140519559249
+GROUP_LOCK_EMOJI = 1582896966520672277
 MEMBER = NEW_MEMBER
 TEAMS = {
     "general": ("General Support", 1579408438579044412, "Server questions, technical issues, and help getting started."),
@@ -483,7 +483,8 @@ class SupportButton(discord.ui.Button):
 
 class DashboardRulesButton(discord.ui.Button):
     def __init__(self, *, label, custom_id, content):
-        super().__init__(label=label, style=discord.ButtonStyle.secondary, custom_id=custom_id)
+        super().__init__(label=label, style=discord.ButtonStyle.secondary, custom_id=custom_id,
+                         emoji=discord.PartialEmoji(name="whitescrollicon", id=1583017124601790465))
         self.rules_content = content
 
     async def callback(self, interaction):
@@ -539,7 +540,7 @@ class Dashboard(discord.ui.LayoutView):
             label="Group Lock",
             style=discord.ButtonStyle.link,
             url=GROUP_LOCK_URL,
-            emoji="🌐",
+            emoji=discord.PartialEmoji(name="crp", id=GROUP_LOCK_EMOJI),
         )
         self.add_item(discord.ui.Container(
             discord.ui.MediaGallery(discord.MediaGalleryItem(DASHBOARD_BANNER, description="Carolina Roleplay Dashboard")),
