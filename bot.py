@@ -463,7 +463,11 @@ def is_staff(member, role_ids):
 
 MENU_ID = "wsrp:assistance:team:v1"
 BUTTON_PREFIX = "wsrp:assistance:open:v2:"
-ICONS = {"general": "✉️", "management": "📋", "ownership": "🛡️"}
+ICONS = {
+    "general": "<:whiteopenbook:1583016979525144617>",
+    "management": "<:filledpastelwhiteshiel:1583017211793113108>",
+    "ownership": "<:pastelwhitebox:1583017266079997982>",
+}
 
 
 class SupportButton(discord.ui.Button):
