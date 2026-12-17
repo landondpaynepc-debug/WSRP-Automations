@@ -1530,6 +1530,27 @@ class WSRP(discord.Client):
             await repost_channel_photo(message)
             return
         command = message.content.strip().lower()
+        name = command.split(None, 1)[0] if command else ""
+        recognized = (
+            name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
+            or name in SESSION_ART
+            or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
+                        "$dashboard", "$boutique", "$whitelisted"}
+        )
+        if not recognized:
+            return
+        try:
+            await self.process_command(message)
+        finally:
+            try:
+                await message.delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException:
+                log.warning("Could not delete command in channel %s", message.channel.id)
+
+    async def process_command(self, message):
+        command = message.content.strip().lower()
         if command == "$whitelisted":
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return
