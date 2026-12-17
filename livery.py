@@ -3,7 +3,7 @@ import re
 
 PLAYER_NAME = re.compile(r"^[A-Za-z0-9_]{3,20}$")
 REQUIRED_TEAMS = {"police", "sheriff"}
-MISSING_TEXTURES = {"", "none", "no livery", "no texture", "unmarked", "standard"}
+MISSING_TEXTURES = {"", "none", "no livery", "no texture", "unmarked", "standard", "undercover"}
 GRACE_SECONDS = 60
 MAX_SAMPLE_GAP = 40
 

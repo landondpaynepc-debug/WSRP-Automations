@@ -25,6 +25,7 @@ class LiveryTests(unittest.TestCase):
 
     def test_standard_texture_counts_as_no_custom_livery(self):
         self.assertIn("12345", missing_livery_owners(snapshot(0, texture="Standard")))
+        self.assertIn("12345", missing_livery_owners(snapshot(0, texture="Undercover")))
 
     def test_livery_or_team_change_cancels(self):
         monitor = LiveryMonitor()
