@@ -52,9 +52,9 @@ async def faculty_prompt_audio(username):
             if len(faculty_audio_cache) > 32:
                 faculty_audio_cache.pop(next(iter(faculty_audio_cache)))
     return faculty_audio_cache[prompt]
-DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-banner.png"
-DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-departments-banner.png"
-BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-banner.png"
+DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-2026-12.png"
+DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-departments-2026-12.png"
+BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-2026-12.png"
 WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-whitelisted-banner.png"
 DEPARTMENT_LINKS = (
     ("Wisconsin State Patrol", "<:State_Patrol:1579420300549030029>", "https://discord.gg/kXvhSGDQdK"),
@@ -71,7 +71,7 @@ TEAMS = {
     "management": ("Management Support", 1579407244787982388, "Staff concerns and requests that need a manager."),
     "ownership": ("Ownership Support", 1579407241818415246, "Confidential matters that need an owner's attention."),
 }
-BANNER = "https://cdn.discordapp.com/attachments/1579408311378509838/1579673326907826236/Assistance.png"
+BANNER = "https://cdn.discordapp.com/attachments/1478283817528852603/1582910495147425842/r2t8kfp.png"
 NO_PINGS = discord.AllowedMentions.none()
 opening = set()
 closing = set()
@@ -348,7 +348,7 @@ def session_view(data):
                if isinstance(p, dict)) if isinstance(players, list) else "-"
     card = discord.ui.Container()
     card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-        "attachment://Session_info_WSRP.jpeg", description="WSRP Session Info"
+        "attachment://wsrp-erlc-2026-12.png", description="WSRP Session Info"
     )))
     card.add_item(discord.ui.Separator())
     card.add_item(discord.ui.TextDisplay(
@@ -379,7 +379,7 @@ def session_view(data):
     return view
 
 
-SESSION_INFO_BANNER = Path(__file__).parent / "assets" / "Session_info_WSRP.jpeg"
+SESSION_INFO_BANNER = Path(__file__).parent / "assets" / "wsrp-erlc-2026-12.png"
 
 
 async def edit_session(message, data):

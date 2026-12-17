@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import secrets
+from pathlib import Path
 
 import aiohttp
 import discord
@@ -18,7 +19,9 @@ records_lock = asyncio.Lock()
 channel_lock = asyncio.Lock()
 
 
-banner_bytes = {}
+banner_bytes = {
+    "1582910495147425842": (Path(__file__).parent / "assets" / "wsrp-assistance-2026-12.png").read_bytes(),
+}
 banner_lock = asyncio.Lock()
 
 
@@ -63,7 +66,7 @@ async def load_banner_archive(guild):
                         banner_bytes[key] = data
             except (aiohttp.ClientError, TimeoutError):
                 log.warning("Could not download banner %s", key)
-    if ledger and not archived and len(banner_bytes) == len(ARTWORK_SOURCES) and not ledger.permissions_for(guild.default_role).view_channel:
+    if ledger and not archived and all(key in banner_bytes for key in ARTWORK_SOURCES) and not ledger.permissions_for(guild.default_role).view_channel:
         await ledger.send(ARCHIVE_MARKER, files=[discord.File(io.BytesIO(banner_bytes[key]), filename=key + ".png")
                                                 for key in ARTWORK_SOURCES], allowed_mentions=discord.AllowedMentions.none())
     archive_checked = True
