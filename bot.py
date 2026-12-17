@@ -60,7 +60,7 @@ DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSR
 BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-2026-12.png"
 WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-whitelisted-2026-12.png"
 DEPARTMENT_LINKS = (
-    ("North Carolina Highway Patrol", "<:NCHP:1582950495851651194>", "https://discord.gg/kXvhSGDQdK"),
+    ("North Carolina Highway Patrol", "<:NCHP:1582950495851651194>", "https://discord.gg/DSEDpg7b7F"),
     ("Mecklenburg County Sheriff's Office", "<:MCSO:1582950328439931021>", "https://discord.gg/fZYJrGwReJ"),
     ("Charlotte Mecklenburg Police Department", "<:CMPD:1582950426314149938>", "https://discord.gg/GMhmdA5Y4c"),
     ("Charlotte Fire & Rescue", "<:CFD:1582950461399498762>", "https://discord.gg/jw7FMar9w6"),
