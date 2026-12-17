@@ -12,7 +12,7 @@ import discord
 VERIFIED = 1579408439187349544
 NEW_MEMBER = 1579424549923987496
 TRANSCRIPTS = 1579420315329765376
-BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png"
+BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-verification-banner.png"
 LEDGER_TOPIC = "WSRP verification records v1"
 log = logging.getLogger("discord.client")
 records_lock = asyncio.Lock()
