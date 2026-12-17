@@ -19,6 +19,7 @@ import imageio_ffmpeg
 from aiohttp import web
 
 import moderation
+import onboarding
 import global_moderation
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
@@ -1527,9 +1528,26 @@ class WSRP(discord.Client):
         self.add_view(VerificationPanel())
         self.add_view(Dashboard())
         self.add_view(TicketControls())
+        self.add_view(onboarding.OnboardingPanel())
+        self.add_view(onboarding.AgreementView())
 
     async def on_message(self, message):
-        if message.author.bot or not message.guild or message.guild.id != GUILD:
+        if message.author.bot or not message.guild:
+            return
+        if message.guild.id == onboarding.STAFF_GUILD and message.content.strip().lower() == "$onboarding":
+            try:
+                await message.channel.send(embed=onboarding.panel_embed(), view=onboarding.OnboardingPanel(), allowed_mentions=NO_PINGS)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not send onboarding panel in channel %s", message.channel.id)
+            finally:
+                try:
+                    await message.delete()
+                except discord.NotFound:
+                    pass
+                except discord.HTTPException:
+                    log.warning("Could not delete onboarding command in channel %s", message.channel.id)
+            return
+        if message.guild.id != GUILD:
             return
         if message.channel.id == PHOTO_CHANNEL and message.attachments:
             await repost_channel_photo(message)
