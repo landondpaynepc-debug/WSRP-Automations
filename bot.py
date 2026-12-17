@@ -27,6 +27,7 @@ PRESENCE_INTENT_ENABLED = os.getenv("DISCORD_PRESENCE_INTENT", "").strip().lower
 DESTINATION = 1579419232490360996
 TRANSCRIPTS = 1579420315329765376
 WELCOME = 1579409676154576971
+PHOTO_CHANNEL = 1579409334410940478
 DASHBOARD_CHANNEL = 1579408311378509835
 FACULTY_TEAM_CHANNEL = 1582202038652112987
 FACULTY_PROMPT = "Hello {username} and thanks for contacting our Faculty Team. Please wait momentarily while we review a few things"
@@ -661,6 +662,53 @@ async def refresh_legacy_community_panels(guild):
                     await post.edit(view=panel_footers[footer](), attachments=[], allowed_mentions=NO_PINGS)
         except (discord.HTTPException, ValueError):
             log.exception("Could not refresh community panels in channel %s", channel.id)
+
+
+async def repost_channel_photo(message):
+    """Post a formatted copy of supported image attachments."""
+    if not message.attachments or len(message.attachments) > 10:
+        return
+    images = []
+    for attachment in message.attachments:
+        suffix = Path(attachment.filename).suffix.lower()
+        if (not (attachment.content_type or "").lower().startswith("image/")
+                or suffix not in {".png", ".jpg", ".jpeg", ".gif", ".webp"}):
+            return
+        images.append((attachment, suffix))
+    member = message.guild.me
+    if member is None:
+        return
+    permissions = message.channel.permissions_for(member)
+    if not (permissions.send_messages and permissions.attach_files):
+        logging.getLogger("discord.client").warning(
+            "Photo channel requires Send Messages and Attach Files")
+        return
+    files = []
+    try:
+        gallery_items = []
+        for index, (attachment, suffix) in enumerate(images):
+            filename = f"photo-{index + 1}{suffix}"
+            file = await attachment.to_file(filename=filename, use_cached=True, spoiler=False)
+            files.append(file)
+            gallery_items.append(discord.MediaGalleryItem(
+                "attachment://" + filename, description=attachment.description,
+                spoiler=attachment.is_spoiler()))
+        contents = f"📎 | {message.author.mention}"
+        if message.content:
+            contents += "\n" + message.content
+        view = discord.ui.LayoutView(timeout=None)
+        view.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(contents),
+            discord.ui.Separator(),
+            discord.ui.MediaGallery(*gallery_items),
+        ))
+        await message.channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+    except (discord.HTTPException, OSError, ValueError):
+        log.exception("Could not repost a photo in channel %s", message.channel.id)
+        return
+    finally:
+        for file in files:
+            file.close()
 
 
 async def dashboard_channel(guild):
@@ -1475,6 +1523,9 @@ class WSRP(discord.Client):
 
     async def on_message(self, message):
         if message.author.bot or not message.guild or message.guild.id != GUILD:
+            return
+        if message.channel.id == PHOTO_CHANNEL and message.attachments:
+            await repost_channel_photo(message)
             return
         command = message.content.strip().lower()
         if command == "$whitelisted":
