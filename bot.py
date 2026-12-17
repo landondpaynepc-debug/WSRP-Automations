@@ -19,6 +19,7 @@ import imageio_ffmpeg
 from aiohttp import web
 
 import moderation
+import global_moderation
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -1588,6 +1589,9 @@ class WSRP(discord.Client):
                     await message.channel.send("I couldn't send the dashboard. Please check my permissions in the dashboard channel.", allowed_mentions=NO_PINGS, delete_after=30)
                 except discord.HTTPException:
                     pass
+            return
+        if command and command.split(None, 1)[0] in global_moderation.GLOBAL_COMMANDS:
+            await global_moderation.handle(message, self)
             return
         if command and command.split(None, 1)[0] in moderation.COMMANDS:
             await moderation.handle(message, is_staff(message.author, {team[1] for team in TEAMS.values()}))

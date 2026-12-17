@@ -57,6 +57,9 @@ def help_panel(message):
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):
             sections.append(f"**{name}** · `{syntax}`\n{description}")
+    if message.author.guild_permissions.administrator or (message.author.guild_permissions.ban_members and any(role.id in {1579407244787982388, 1579407241818415246} for role in message.author.roles)):
+        sections.append("**$globalban** · `@user-or-user-id <reason>`\nBan across Carolina Roleplay and its department servers.")
+        sections.append("**$unglobalban** · `user-id <reason>`\nUnban across Carolina Roleplay and its department servers.")
     sections.append("**$say** · `<message>`\nPost a message as the bot in this channel.")
     sections.append("**$verify**\nPost the Roblox verification panel in this channel. Requires Manage Server or Administrator.")
     sections.append("**$verify lock**\nRestrict public channels to verified members. Requires Administrator.")
