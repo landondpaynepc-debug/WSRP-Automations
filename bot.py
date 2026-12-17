@@ -19,6 +19,7 @@ import imageio_ffmpeg
 from aiohttp import web
 
 import moderation
+from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
 GUILD = 1579407108598669435
@@ -103,7 +104,7 @@ async def server_snapshot():
             try:
                 async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as client:
                     async with client.get("https://api.erlc.gg/v2/server",
-                                          params={"Players": "true", "Queue": "true"},
+                                          params={"Players": "true", "Queue": "true", "Vehicles": "true"},
                                           headers={"Server-Key": key}, allow_redirects=False) as response:
                         if response.status == 429:
                             next_check = now + max(15, float(response.headers.get("Retry-After", 60)))
@@ -113,6 +114,8 @@ async def server_snapshot():
                                 log.warning("ER:LC HTTP %s, API code %s", response.status, payload.get("code"))
                             if response.status == 200 and isinstance(payload.get("CurrentPlayers"), int):
                                 data = payload
+                                if isinstance(payload.get("Players"), list) and isinstance(payload.get("Vehicles"), list):
+                                    data["_livery_observed_at"] = now
                             elif payload.get("code") == 3002:
                                 data = {"CurrentPlayers": 0, "Players": []}
             except (aiohttp.ClientError, TimeoutError, ValueError):
@@ -230,6 +233,34 @@ async def latest_event(channel, commands, after=None):
             if command in commands:
                 return post, command, voters
     return None, None, []
+
+
+async def send_livery_command(command):
+    """Send one livery-related command and respect ER:LC backoff."""
+    global next_check
+    key = os.getenv("ERLC_API_KEY")
+    if not key:
+        return False, 300
+    async with session_lock:
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as client:
+                async with client.post("https://api.erlc.gg/v2/server/command", headers={"Server-Key": key},
+                                       json={"command": command}, allow_redirects=False) as response:
+                    if response.status == 200:
+                        return True, 0
+                    if response.status == 429:
+                        try:
+                            delay = max(15.0, float(response.headers.get("Retry-After", "60")))
+                        except ValueError:
+                            delay = 60.0
+                        next_check = max(next_check, time.monotonic() + delay)
+                        log.warning("ER:LC livery command rate limited; waiting %.0f seconds", delay)
+                        return False, delay
+                    log.warning("ER:LC livery command returned HTTP %s", response.status)
+                    return False, 300
+        except (aiohttp.ClientError, TimeoutError):
+            log.warning("ER:LC livery command could not be confirmed")
+            return False, 300
 
 
 async def shutdown_game():
@@ -1369,7 +1400,31 @@ class WSRP(discord.Client):
                         log.warning("Session panel update failed for %s", post.id)
             await asyncio.sleep(60)
 
+    async def monitor_liveries(self):
+        await self.wait_until_ready()
+        monitor = LiveryMonitor()
+        log.info("Police and Sheriff livery monitoring started")
+        while not self.is_closed():
+            try:
+                data = await server_snapshot()
+                actions = monitor.observe(data)
+                if actions:
+                    player_id, name, action = actions[0]
+                    command = (f":pm {name} Please put a livery on your vehicle."
+                               if action == "message" else f":wanted {name}")
+                    ok, delay = await send_livery_command(command)
+                    monitor.complete(player_id, action, ok, time.monotonic() + delay)
+                    if ok:
+                        log.info("Livery %s command accepted for player %s", action, player_id)
+            except Exception:
+                log.exception("ER:LC livery check failed")
+                monitor.pending.clear()
+                monitor.last_observation = None
+            await asyncio.sleep(15)
+
     async def close(self):
+        if getattr(self, "livery_task", None):
+            self.livery_task.cancel()
         if getattr(self, "staff_refresh_task", None):
             self.staff_refresh_task.cancel()
         if getattr(self, "session_task", None):
@@ -1379,6 +1434,7 @@ class WSRP(discord.Client):
         await super().close()
 
     async def setup_hook(self):
+        self.livery_task = asyncio.create_task(self.monitor_liveries())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
         session_controls.add_item(CastSessionVote())
