@@ -1435,7 +1435,7 @@ class WSRP(discord.Client):
                     ok, delay = await send_livery_command(command)
                     monitor.complete(player_id, action, ok, time.monotonic() + delay)
                     if ok:
-                        log.info("Livery %s command accepted for player %s", action, player_id)
+                        logging.getLogger("discord.client").info("Livery %s command accepted for player %s", action, player_id)
             except Exception:
                 log.exception("ER:LC livery check failed")
                 monitor.pending.clear()
