@@ -1,11 +1,30 @@
 import unittest
+import ast
+import pathlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import onboarding
+import discord
 
 
 class OnboardingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_command_is_restricted_to_staff_server(self):
+        tree = ast.parse(pathlib.Path('bot.py').read_text(encoding='utf-8'))
+        bot_class = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'WSRP')
+        handler = next(node for node in bot_class.body if isinstance(node, ast.AsyncFunctionDef) and node.name == 'on_message')
+        namespace = {'onboarding': onboarding, 'discord': discord, 'GUILD': 1579407108598669435, 'NO_PINGS': discord.AllowedMentions.none(), 'log': MagicMock()}
+        exec(compile(ast.Module(body=[handler], type_ignores=[]), 'bot.py', 'exec'), namespace)
+        handler = namespace['on_message']
+        message = SimpleNamespace(author=SimpleNamespace(bot=False), guild=SimpleNamespace(id=onboarding.STAFF_GUILD), content='$onboarding', channel=SimpleNamespace(send=AsyncMock()), delete=AsyncMock())
+        await handler(None, message)
+        message.channel.send.assert_awaited_once()
+        message.delete.assert_awaited_once()
+        message.guild.id = 1
+        message.channel.send.reset_mock()
+        await handler(None, message)
+        message.channel.send.assert_not_awaited()
+
     async def test_panel_sends_handbook_and_agreement_in_dm(self):
         interaction = SimpleNamespace(
             guild_id=onboarding.STAFF_GUILD,
