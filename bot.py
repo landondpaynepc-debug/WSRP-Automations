@@ -256,8 +256,13 @@ async def send_livery_command(command):
                         next_check = max(next_check, time.monotonic() + delay)
                         log.warning("ER:LC livery command rate limited; waiting %.0f seconds", delay)
                         return False, delay
-                    log.warning("ER:LC livery command returned HTTP %s", response.status)
-                    return False, 300
+                    try:
+                        detail = await response.json(content_type=None)
+                        code = detail.get("code") if isinstance(detail, dict) else None
+                    except (ValueError, aiohttp.ClientError):
+                        code = None
+                    log.warning("ER:LC livery command returned HTTP %s, code %s", response.status, code)
+                    return False, 3600 if response.status == 403 else 300
         except (aiohttp.ClientError, TimeoutError):
             log.warning("ER:LC livery command could not be confirmed")
             return False, 300
