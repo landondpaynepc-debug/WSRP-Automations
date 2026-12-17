@@ -56,7 +56,7 @@ async def faculty_prompt_audio(username):
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-2026-12.png"
 DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-departments-2026-12.png"
 BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-2026-12.png"
-WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png"
+WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-whitelisted-2026-12.png"
 DEPARTMENT_LINKS = (
     ("Wisconsin State Patrol", "<:State_Patrol:1579420300549030029>", "https://discord.gg/kXvhSGDQdK"),
     ("Outagamie Sheriffs Department", "<:SheriffDEP:1579420190058225735>", "https://discord.gg/fZYJrGwReJ"),
@@ -136,9 +136,9 @@ async def server_snapshot():
 SESSION_CHANNEL = 1579409279394521178
 last_vote_channel = None
 SESSION_ART = {
-    "$ssu": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png",
-    "$ssd": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png",
-    "$ssv": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png",
+    "$ssu": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-ssu-2026-12.png",
+    "$ssd": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-ssd-2026-12.png",
+    "$ssv": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-ssv-2026-12.png",
 }
 VOTE_PING_ROLES = (1579408438579044412, 1579424813817135184)
 VOTE_GOAL = 13
@@ -642,6 +642,7 @@ async def refresh_legacy_community_panels(guild):
         "-# Wisconsin State Roleplay | Department Links": departments_panel,
         "-# Wisconsin State Roleplay | Boutique": boutique_panel,
         "-# Wisconsin State Roleplay | Whitelisted Regulations": whitelisted_panel,
+        "-# Carolina Roleplay | Whitelisted Regulations": whitelisted_panel,
     }
     for channel in guild.text_channels:
         if (channel.topic or "").startswith("wsrp-ticket/"):
