@@ -59,11 +59,11 @@ DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSR
 BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-2026-12.png"
 WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-whitelisted-2026-12.png"
 DEPARTMENT_LINKS = (
-    ("Wisconsin State Patrol", "<:State_Patrol:1579420300549030029>", "https://discord.gg/kXvhSGDQdK"),
-    ("Outagamie Sheriffs Department", "<:SheriffDEP:1579420190058225735>", "https://discord.gg/fZYJrGwReJ"),
-    ("Appleton Police Department", "<:PoliceDepartment:1579420391837798552>", "https://discord.gg/GMhmdA5Y4c"),
-    ("Appleton Fire Department", "<:FireDEP:1579420237382811709>", "https://discord.gg/jw7FMar9w6"),
-    ("Department Of Transportation", "", "https://discord.gg/TyUqZE5VCa"),
+    ("North Carolina Highway Patrol", "<:NCHP:1582950495851651194>", "https://discord.gg/kXvhSGDQdK"),
+    ("Mecklenburg County Sheriff's Office", "<:MCSO:1582950328439931021>", "https://discord.gg/fZYJrGwReJ"),
+    ("Charlotte Mecklenburg Police Department", "<:CMPD:1582950426314149938>", "https://discord.gg/GMhmdA5Y4c"),
+    ("Charlotte Fire & Rescue", "<:CFD:1582950461399498762>", "https://discord.gg/jw7FMar9w6"),
+    ("NC Department Of Transportation", "<:DOT:1582950393279807560>", "https://discord.gg/TyUqZE5VCa"),
 )
 GROUP_LOCK_URL = "https://www.roblox.com/communities/469039366"
 GROUP_LOCK_EMOJI = 1579420140519559249
@@ -641,6 +641,7 @@ async def refresh_legacy_community_panels(guild):
     # Update existing bot-authored community panels without disturbing ticket or dashboard controls.
     panel_footers = {
         "-# Wisconsin State Roleplay | Department Links": departments_panel,
+        "-# Carolina Roleplay | Department Links": departments_panel,
         "-# Wisconsin State Roleplay | Boutique": boutique_panel,
         "-# Wisconsin State Roleplay | Whitelisted Regulations": whitelisted_panel,
         "-# Carolina Roleplay | Whitelisted Regulations": whitelisted_panel,
