@@ -1405,6 +1405,7 @@ class WSRP(discord.Client):
         monitor = LiveryMonitor()
         logging.getLogger("discord.client").info("Police and Sheriff livery monitoring started")
         logged_snapshot = False
+        last_livery_diagnostic = None
         while not self.is_closed():
             try:
                 data = await server_snapshot()
@@ -1413,6 +1414,19 @@ class WSRP(discord.Client):
                         "Livery monitor received ER:LC data: %s players, %s vehicles",
                         len(data["Players"]), len(data["Vehicles"]))
                     logged_snapshot = True
+                if "_livery_observed_at" in data:
+                    players, vehicles = data["Players"], data["Vehicles"]
+                    names = {str(p.get("Player", "")).split(":")[0].casefold()
+                             for p in players if isinstance(p, dict)}
+                    teams = sorted({str(p.get("Team", "")) for p in players if isinstance(p, dict)})
+                    details = sorted((str(v.get("Texture", "<missing>")),
+                                      "matched" if str(v.get("Owner", "")).strip().casefold() in names else "unmatched",
+                                      str(v.get("Name", "<missing>")))
+                                     for v in vehicles if isinstance(v, dict))
+                    diagnostic = (tuple(teams), tuple(details))
+                    if diagnostic != last_livery_diagnostic:
+                        logging.getLogger("discord.client").info("Livery diagnostic: teams=%s vehicles=%s", teams, details)
+                        last_livery_diagnostic = diagnostic
                 actions = monitor.observe(data)
                 if actions:
                     player_id, name, action = actions[0]
