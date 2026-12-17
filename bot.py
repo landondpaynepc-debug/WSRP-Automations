@@ -348,7 +348,7 @@ def session_view(data):
                if isinstance(p, dict)) if isinstance(players, list) else "-"
     card = discord.ui.Container()
     card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-        "attachment://wsrp-erlc-2026-12.png", description="WSRP Session Info"
+        "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-erlc-2026-12.png", description="WSRP Session Info"
     )))
     card.add_item(discord.ui.Separator())
     card.add_item(discord.ui.TextDisplay(
@@ -379,12 +379,8 @@ def session_view(data):
     return view
 
 
-SESSION_INFO_BANNER = Path(__file__).parent / "assets" / "wsrp-erlc-2026-12.png"
-
-
 async def edit_session(message, data):
-    banner = next((file for file in message.attachments if file.filename == SESSION_INFO_BANNER.name), None)
-    return await message.edit(view=session_view(data), attachments=[banner or discord.File(SESSION_INFO_BANNER)])
+    return await message.edit(view=session_view(data), attachments=[])
 
 
 async def sync_session(channel, bot_id, *, command_id=None, after=None):
@@ -406,8 +402,7 @@ async def sync_session(channel, bot_id, *, command_id=None, after=None):
             if not channel.permissions_for(channel.guild.me).read_message_history:
                 log.warning("Read Message History is required in %s to publish a single session panel", channel.id)
                 return
-            current = await channel.send(view=session_view(data), file=discord.File(SESSION_INFO_BANNER),
-                                         allowed_mentions=NO_PINGS, nonce=command_id)
+            current = await channel.send(view=session_view(data), allowed_mentions=NO_PINGS, nonce=command_id)
         tracked_sessions[current.id] = current
         removed = 0
         for duplicate in posts[1:]:
