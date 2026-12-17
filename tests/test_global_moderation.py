@@ -23,7 +23,8 @@ def fake_guild():
 
 class GlobalBanTests(unittest.IsolatedAsyncioTestCase):
     def test_scope_and_permissions(self):
-        self.assertEqual(len(SERVER_IDS), 6)
+        self.assertEqual(len(SERVER_IDS), 7)
+        self.assertIn(("Carolina Operations", 1583263987909263362), SERVER_IDS)
         manager = SimpleNamespace(guild_permissions=SimpleNamespace(administrator=False, ban_members=True),
                                   roles=[SimpleNamespace(id=next(iter(MANAGEMENT_ROLES)))])
         self.assertTrue(permitted(manager))
