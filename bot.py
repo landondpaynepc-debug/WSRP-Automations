@@ -55,7 +55,7 @@ async def faculty_prompt_audio(username):
 DASHBOARD_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-dashboard-2026-12.png"
 DEPARTMENTS_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-departments-2026-12.png"
 BOUTIQUE_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-boutique-2026-12.png"
-WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-whitelisted-banner.png"
+WHITELISTED_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png"
 DEPARTMENT_LINKS = (
     ("Wisconsin State Patrol", "<:State_Patrol:1579420300549030029>", "https://discord.gg/kXvhSGDQdK"),
     ("Outagamie Sheriffs Department", "<:SheriffDEP:1579420190058225735>", "https://discord.gg/fZYJrGwReJ"),
@@ -133,9 +133,9 @@ async def server_snapshot():
 SESSION_CHANNEL = 1579409279394521178
 last_vote_channel = None
 SESSION_ART = {
-    "$ssu": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328975876126/SSU.png",
-    "$ssd": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673328501653654/SSD.png",
-    "$ssv": "https://cdn.discordapp.com/attachments/1579408311378509838/1579673327952470036/SESSION_VOTE.png",
+    "$ssu": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png",
+    "$ssd": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png",
+    "$ssv": "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png",
 }
 VOTE_PING_ROLES = (1579408438579044412, 1579424813817135184)
 VOTE_GOAL = 13
@@ -183,7 +183,7 @@ class CastSessionVote(discord.ui.Button):
 def announcement_view(command, voters=(), *, member_ids=(), closed=False):
     card = discord.ui.Container(accent_colour=0xC32231 if command == "$ssd" else None)
     card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-        SESSION_ART[command], description={"$ssu": "WSRP Server Start Up", "$ssv": "WSRP Server Vote", "$ssd": "WSRP Server Shutdown"}[command]
+        SESSION_ART[command], description={"$ssu": "Carolina Roleplay Server Start Up", "$ssv": "Carolina Roleplay Server Vote", "$ssd": "Carolina Roleplay Server Shutdown"}[command]
     )))
     card.add_item(discord.ui.Separator())
     if command == "$ssd":
@@ -192,7 +192,7 @@ def announcement_view(command, voters=(), *, member_ids=(), closed=False):
         pings = ["@here", *(f"<@&{i}>" for i in VOTE_PING_ROLES), *(f"<@{i}>" for i in member_ids)]
         card.add_item(discord.ui.TextDisplay(" ".join(pings)))
         card.add_item(discord.ui.Separator())
-        card.add_item(discord.ui.TextDisplay("**🟢 Session Startup**\nWisconsin State Roleplay is now online. Join the ER:LC server to take part in this session."))
+        card.add_item(discord.ui.TextDisplay("**🟢 Session Startup**\nCarolina Roleplay is now online. Join the ER:LC server to take part in this session."))
     else:
         mentions = " ".join(f"<@&{role_id}>" for role_id in VOTE_PING_ROLES)
         card.add_item(discord.ui.TextDisplay(f"@here {mentions}"))
@@ -348,11 +348,11 @@ def session_view(data):
                if isinstance(p, dict)) if isinstance(players, list) else "-"
     card = discord.ui.Container()
     card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-        "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-erlc-2026-12.png", description="WSRP Session Info"
+        "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/wsrp-erlc-2026-12.png", description="Carolina Roleplay Session Info"
     )))
     card.add_item(discord.ui.Separator())
     card.add_item(discord.ui.TextDisplay(
-        "Welcome to Wisconsin State Roleplay's session hub. Check here for session announcements "
+        "Welcome to Carolina Roleplay's session hub. Check here for session announcements "
         "and live updates from our ER:LC server."
     ))
     card.add_item(discord.ui.Separator())
@@ -500,9 +500,9 @@ class Dashboard(discord.ui.LayoutView):
             emoji="🌐",
         )
         self.add_item(discord.ui.Container(
-            discord.ui.MediaGallery(discord.MediaGalleryItem(DASHBOARD_BANNER, description="Wisconsin State Roleplay Dashboard")),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(DASHBOARD_BANNER, description="Carolina Roleplay Dashboard")),
             discord.ui.TextDisplay(
-                "Welcome to Wisconsin State Roleplay, where immersive scenes and realistic roleplay create a great experience for everyone. "
+                "Welcome to Carolina Roleplay, where immersive scenes and realistic roleplay create a great experience for everyone. "
                 "Choose a button below to review the rules for the game or our Discord community before you join in."
             ),
             discord.ui.Separator(),
@@ -520,7 +520,7 @@ class Dashboard(discord.ui.LayoutView):
                 ),
                 group_lock,
             ),
-            discord.ui.TextDisplay("-# WSRP Community Dashboard"),
+            discord.ui.TextDisplay("-# Carolina Roleplay Community Dashboard"),
         ))
 
 def departments_panel():
@@ -531,13 +531,13 @@ def departments_panel():
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
         discord.ui.MediaGallery(
-            discord.MediaGalleryItem(DEPARTMENTS_BANNER, description="Wisconsin State Roleplay Departments")
+            discord.MediaGalleryItem(DEPARTMENTS_BANNER, description="Carolina Roleplay Departments")
         ),
         discord.ui.TextDisplay("## Departments\nPick a department to open its Discord invite."),
         discord.ui.Separator(),
         discord.ui.TextDisplay(links),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Wisconsin State Roleplay | Department Links"),
+        discord.ui.TextDisplay("-# Carolina Roleplay | Department Links"),
     ))
     return view
 
@@ -551,17 +551,17 @@ def boutique_panel():
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
         discord.ui.MediaGallery(
-            discord.MediaGalleryItem(BOUTIQUE_BANNER, description="Wisconsin State Roleplay Boutique")
+            discord.MediaGalleryItem(BOUTIQUE_BANNER, description="Carolina Roleplay Boutique")
         ),
         discord.ui.Separator(),
         discord.ui.TextDisplay(
-            "Support Wisconsin State Roleplay! Boutique perks and server advertisements are coming soon. "
+            "Support Carolina Roleplay! Boutique perks and server advertisements are coming soon. "
             "Please check back later."
         ),
         discord.ui.Separator(),
         discord.ui.ActionRow(coming_soon),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Wisconsin State Roleplay | Boutique"),
+        discord.ui.TextDisplay("-# Carolina Roleplay | Boutique"),
     ))
     return view
 
@@ -591,13 +591,39 @@ def whitelisted_panel():
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
         discord.ui.MediaGallery(
-            discord.MediaGalleryItem(WHITELISTED_BANNER, description="Wisconsin State Roleplay Whitelisted Regulations")
+            discord.MediaGalleryItem(WHITELISTED_BANNER, description="Carolina Roleplay Whitelisted Regulations")
         ),
         discord.ui.TextDisplay(rules),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Wisconsin State Roleplay | Whitelisted Regulations"),
+        discord.ui.TextDisplay("-# Carolina Roleplay | Whitelisted Regulations"),
     ))
     return view
+
+
+async def refresh_legacy_community_panels(guild):
+    # Update existing bot-authored community panels without disturbing ticket or dashboard controls.
+    panel_footers = {
+        "-# Wisconsin State Roleplay | Department Links": departments_panel,
+        "-# Wisconsin State Roleplay | Boutique": boutique_panel,
+        "-# Wisconsin State Roleplay | Whitelisted Regulations": whitelisted_panel,
+    }
+    for channel in guild.text_channels:
+        if (channel.topic or "").startswith("wsrp-ticket/"):
+            continue
+        permissions = channel.permissions_for(guild.me)
+        if not permissions.view_channel or not permissions.read_message_history:
+            continue
+        try:
+            async for post in channel.history(limit=100):
+                if post.author.id != guild.me.id or not post.components:
+                    continue
+                view = discord.ui.LayoutView.from_message(post, timeout=None)
+                footer = next((item.content for item in view.walk_children()
+                               if isinstance(item, discord.ui.TextDisplay) and item.content in panel_footers), None)
+                if footer:
+                    await post.edit(view=panel_footers[footer](), attachments=[], allowed_mentions=NO_PINGS)
+        except (discord.HTTPException, ValueError):
+            log.exception("Could not refresh community panels in channel %s", channel.id)
 
 
 async def dashboard_channel(guild):
@@ -633,7 +659,7 @@ async def publish_dashboard(channel, bot_id):
             await thread.edit(archived=False)
         return await publish_dashboard(thread, bot_id)
 
-    markers = ("WSRP Game Dashboard v1", "WSRP Community Dashboard")
+    markers = ("WSRP Game Dashboard v1", "WSRP Community Dashboard", "Carolina Roleplay Community Dashboard")
     dashboard_posts = []
     async for post in channel.history(limit=100):
         if post.author.id != bot_id or not post.components:
@@ -671,7 +697,7 @@ class Assistance(discord.ui.LayoutView):
     def __init__(self):
         super().__init__(timeout=None)
         card = discord.ui.Container(
-            discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Wisconsin State Roleplay Assistance")),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Carolina Roleplay Assistance")),
             discord.ui.Separator(),
             discord.ui.TextDisplay("**How can we assist you?**\nChoose the team that handles your request. The button beside each team opens a private ticket form."),
         )
@@ -975,7 +1001,7 @@ def render_ticket(opener, key, profile, request, claimant=None, guild=None):
     assignment = f"## {team}\nOpened by <@{opener}> · Assigned to <@&{role_id}>"
     assignment += f"\n**Claimed by** <@{claimant}>" if claimant else "\n**Status** · Awaiting claim"
     view.add_item(discord.ui.Container(
-        discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Wisconsin State Roleplay Assistance")),
+        discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Carolina Roleplay Assistance")),
         discord.ui.TextDisplay(assignment),
         discord.ui.Separator(),
         discord.ui.TextDisplay("### Roblox account\n" + profile),
@@ -1235,6 +1261,11 @@ class WSRP(discord.Client):
             log.warning("Discord connected, but the bot cannot see WSRP guild %s", GUILD)
         else:
             logging.getLogger("discord.client").info("WSRP ready in guild %s", guild.id)
+            if guild.me.display_name.lower().startswith("wsrp"):
+                try:
+                    await guild.me.edit(nick="Carolina Roleplay", reason="Update community branding")
+                except discord.HTTPException:
+                    log.warning("Could not update the bot nickname in guild %s", guild.id)
         if os.getenv("RENDER") and self.health_runner is None:
             app = web.Application()
             app.router.add_get("/healthz", self.health)
@@ -1250,6 +1281,7 @@ class WSRP(discord.Client):
         if guild and not self.checked_assistance:
             self.schedule_staff_refresh()
             self.checked_assistance = True
+            asyncio.create_task(refresh_legacy_community_panels(guild))
             try:
                 await refresh_verification_banner(guild)
             except (discord.HTTPException, VerificationError):
@@ -1307,7 +1339,9 @@ class WSRP(discord.Client):
                         if notes or not any(file.filename == filename for file in post.attachments):
                             for item in notes:
                                 item.parent.remove_item(item)
-                            gallery.items = [discord.MediaGalleryItem(asset, description="WSRP session announcement")]
+                            for item in texts:
+                                item.content = item.content.replace("Wisconsin State Roleplay", "Carolina Roleplay")
+                            gallery.items = [discord.MediaGalleryItem(asset, description="Carolina Roleplay session announcement")]
                             view.stop()
                             await deliver_panel(post, view=view, allowed_mentions=NO_PINGS)
                 except discord.HTTPException:
@@ -1611,7 +1645,7 @@ class WSRP(discord.Client):
             count_label = f"Members: {count:,}" if count is not None else "Members: unavailable"
             view.add_item(discord.ui.Container(
                 discord.ui.TextDisplay(
-                    f"Welcome {member.mention} to **Wisconsin State Roleplay**! "
+                    f"Welcome {member.mention} to **Carolina Roleplay**! "
                     "We hope you enjoy your stay."
                 ),
                 discord.ui.ActionRow(

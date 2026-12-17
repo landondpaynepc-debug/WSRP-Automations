@@ -12,7 +12,7 @@ import discord
 VERIFIED = 1579408439187349544
 NEW_MEMBER = 1579424549923987496
 TRANSCRIPTS = 1579420315329765376
-BANNER = "https://cdn.discordapp.com/attachments/1579408311378509838/1579674134365995129/Verification.png"
+BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-community-banner.png"
 LEDGER_TOPIC = "WSRP verification records v1"
 log = logging.getLogger("discord.client")
 records_lock = asyncio.Lock()
@@ -78,6 +78,10 @@ async def deliver_panel(target, *, view, **kwargs):
     gallery = next(item for item in view.walk_children() if isinstance(item, discord.ui.MediaGallery))
     art = gallery.items[0]
     url = str(art.media.url)
+    if url.startswith("https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/"):
+        if editing:
+            return await target.edit(view=view, attachments=[], **kwargs)
+        return await target.send(view=view, **kwargs)
     channel_id, asset_id, _ = url.split("?")[0].rsplit("/", 3)[1:]
     filename = f"wsrp-{asset_id}.png"
     attachment = next((a for a in target.attachments if a.filename == filename), None) if editing else None
@@ -261,7 +265,7 @@ class VerificationPanel(discord.ui.LayoutView):
             )
         button.callback = start
         self.add_item(discord.ui.Container(
-            discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Wisconsin State Roleplay verification")),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Carolina Roleplay verification")),
             discord.ui.TextDisplay("## Roblox Verification\nLink your Roblox account through Dock to unlock the community channels. Your Discord nickname will match your Roblox username."),
             discord.ui.Separator(),
             discord.ui.TextDisplay("Your Dock link is private to you. After linking, return to Discord and check your status."),

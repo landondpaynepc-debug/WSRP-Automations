@@ -50,8 +50,8 @@ def help_panel(message):
         "**$ssd**\nAnnounce session shutdown and request the ER:LC server shutdown.",
         "**$ssv** · `$svv`\nStart a session vote. Members can vote using the button.",
         "**$sessioninfo**\nPost or refresh the live session information panel.",
-        "**$department**\nPost the WSRP department invite links with the departments banner.",
-        "**$boutique**\nPost the WSRP boutique panel and its coming-soon notice.",
+        "**$department**\nPost the Carolina Roleplay department invite links with the departments banner.",
+        "**$boutique**\nPost the Carolina Roleplay boutique panel and its coming-soon notice.",
         "**$whitelisted**\nPost the unwhitelisted personnel regulations panel.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
@@ -62,11 +62,11 @@ def help_panel(message):
     sections.append("**$verify lock**\nRestrict public channels to verified members. Requires Administrator.")
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay("## Staff Commands\nWisconsin State Roleplay"),
+        discord.ui.TextDisplay("## Staff Commands\nCarolina Roleplay"),
         discord.ui.Separator(),
         discord.ui.TextDisplay("\n\n".join(sections)),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Session and assistance commands require WSRP staff access. Verification commands require Manage Server; $verify lock requires Administrator. Member actions require a reason for the server audit log."),
+        discord.ui.TextDisplay("-# Session and assistance commands require Carolina Roleplay staff access. Verification commands require Manage Server; $verify lock requires Administrator. Member actions require a reason for the server audit log."),
     ))
     return view
 
