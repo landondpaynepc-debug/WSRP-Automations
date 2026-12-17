@@ -502,7 +502,7 @@ class Dashboard(discord.ui.LayoutView):
             label="Group Lock",
             style=discord.ButtonStyle.link,
             url=GROUP_LOCK_URL,
-            emoji=discord.PartialEmoji(name="group_lock", id=GROUP_LOCK_EMOJI),
+            emoji="🌐",
         )
         self.add_item(discord.ui.Container(
             discord.ui.MediaGallery(discord.MediaGalleryItem(DASHBOARD_BANNER, description="Wisconsin State Roleplay Dashboard")),
