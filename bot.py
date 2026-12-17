@@ -1403,10 +1403,16 @@ class WSRP(discord.Client):
     async def monitor_liveries(self):
         await self.wait_until_ready()
         monitor = LiveryMonitor()
-        log.info("Police and Sheriff livery monitoring started")
+        logging.getLogger("discord.client").info("Police and Sheriff livery monitoring started")
+        logged_snapshot = False
         while not self.is_closed():
             try:
                 data = await server_snapshot()
+                if not logged_snapshot and "_livery_observed_at" in data:
+                    logging.getLogger("discord.client").info(
+                        "Livery monitor received ER:LC data: %s players, %s vehicles",
+                        len(data["Players"]), len(data["Vehicles"]))
+                    logged_snapshot = True
                 actions = monitor.observe(data)
                 if actions:
                     player_id, name, action = actions[0]
