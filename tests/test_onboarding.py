@@ -1,0 +1,60 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import onboarding
+
+
+class OnboardingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_panel_sends_handbook_and_agreement_in_dm(self):
+        interaction = SimpleNamespace(
+            guild_id=onboarding.STAFF_GUILD,
+            response=SimpleNamespace(defer=AsyncMock()),
+            followup=SimpleNamespace(send=AsyncMock()),
+            user=SimpleNamespace(send=AsyncMock()),
+        )
+        view = onboarding.OnboardingPanel()
+        await view.children[0].callback(interaction)
+        payload = interaction.user.send.await_args.kwargs
+        self.assertEqual(len(payload['embeds']), 5)
+        self.assertIsInstance(payload['view'], onboarding.AgreementView)
+        interaction.followup.send.assert_awaited_once()
+
+    async def test_other_server_cannot_start(self):
+        interaction = SimpleNamespace(guild_id=1, response=SimpleNamespace(send_message=AsyncMock()), user=SimpleNamespace(send=AsyncMock()))
+        await onboarding.OnboardingPanel().children[0].callback(interaction)
+        interaction.user.send.assert_not_awaited()
+
+    async def test_yes_assigns_only_missing_roles(self):
+        roles = [MagicMock() for _ in onboarding.ONBOARDING_ROLES]
+        for role in roles:
+            role.__ge__.return_value = False
+        member = SimpleNamespace(roles=[roles[0]], add_roles=AsyncMock())
+        guild = SimpleNamespace(
+            fetch_member=AsyncMock(return_value=member),
+            get_role=lambda role_id: roles[onboarding.ONBOARDING_ROLES.index(role_id)],
+            me=SimpleNamespace(guild_permissions=SimpleNamespace(manage_roles=True), top_role=MagicMock()),
+        )
+        interaction = SimpleNamespace(guild=None, user=SimpleNamespace(id=123), client=SimpleNamespace(get_guild=lambda _: guild), response=SimpleNamespace(defer=AsyncMock()), followup=SimpleNamespace(send=AsyncMock()))
+        await onboarding.AgreementView().children[0].callback(interaction)
+        member.add_roles.assert_awaited_once()
+        self.assertEqual(member.add_roles.await_args.args, tuple(roles[1:]))
+        self.assertIn('added', interaction.followup.send.await_args.args[0])
+
+    async def test_decline_never_assigns_roles(self):
+        interaction = SimpleNamespace(guild=None, response=SimpleNamespace(send_message=AsyncMock()))
+        await onboarding.AgreementView().children[1].callback(interaction)
+        self.assertIn('no onboarding roles', interaction.response.send_message.await_args.args[0])
+
+    async def test_missing_role_does_not_assign_anything(self):
+        member = SimpleNamespace(roles=[], add_roles=AsyncMock())
+        guild = SimpleNamespace(fetch_member=AsyncMock(return_value=member), get_role=lambda _: None, me=SimpleNamespace(guild_permissions=SimpleNamespace(manage_roles=True), top_role=MagicMock()))
+        interaction = SimpleNamespace(guild=None, user=SimpleNamespace(id=123), client=SimpleNamespace(get_guild=lambda _: guild), response=SimpleNamespace(defer=AsyncMock()), followup=SimpleNamespace(send=AsyncMock()))
+        await onboarding.AgreementView().children[0].callback(interaction)
+        member.add_roles.assert_not_awaited()
+        self.assertIn('permissions', interaction.followup.send.await_args.args[0])
+
+
+if __name__ == '__main__':
+    unittest.main()
+
