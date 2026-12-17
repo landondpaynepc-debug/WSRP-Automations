@@ -1809,7 +1809,7 @@ class WSRP(discord.Client):
             count_label = f"Members: {count:,}" if count is not None else "Members: unavailable"
             view.add_item(discord.ui.Container(
                 discord.ui.TextDisplay(
-                    f"Welcome {member.mention} to **Carolina Roleplay**! "
+                    f"<:crp:1582896966520672277> Welcome {member.mention} to **Carolina Roleplay**! "
                     "We hope you enjoy your stay."
                 ),
                 discord.ui.ActionRow(
