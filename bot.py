@@ -21,6 +21,7 @@ from aiohttp import web
 import moderation
 import onboarding
 import career
+import polls
 import voice_session_lock
 import global_moderation
 from livery import LiveryMonitor
@@ -1559,6 +1560,8 @@ class WSRP(discord.Client):
             await asyncio.sleep(15)
 
     async def close(self):
+        if getattr(self, "poll_manager", None):
+            await self.poll_manager.stop()
         if getattr(self, "livery_task", None):
             self.livery_task.cancel()
         if getattr(self, "staff_refresh_task", None):
@@ -1570,6 +1573,8 @@ class WSRP(discord.Client):
         await super().close()
 
     async def setup_hook(self):
+        self.poll_manager = polls.PollManager(self)
+        self.poll_manager.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
@@ -1614,7 +1619,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted", "$career"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll"}
         )
         if not recognized:
             return
@@ -1630,6 +1635,21 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
+        if command == "$poll":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            if self.poll_manager.storage_error:
+                await message.channel.send("Polls are temporarily unavailable. Please ask an administrator to check the bot.", delete_after=30, allowed_mentions=NO_PINGS)
+                return
+            try:
+                await message.channel.send(
+                    embed=discord.Embed(title="Create a poll", description="Press the button to enter the poll question, answers, and duration."),
+                    view=polls.CreatePollView(self.poll_manager, message.author.id, message.channel),
+                    allowed_mentions=NO_PINGS, delete_after=600,
+                )
+            except discord.HTTPException:
+                log.exception("Could not open poll form in channel %s", message.channel.id)
+            return
         if command == "$career":
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return
@@ -1922,6 +1942,8 @@ if __name__ == "__main__":
     intents.voice_states = True
     intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
+
+
 
 
 
