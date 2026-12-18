@@ -20,6 +20,7 @@ from aiohttp import web
 
 import moderation
 import onboarding
+import career
 import global_moderation
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
@@ -1530,6 +1531,8 @@ class WSRP(discord.Client):
         self.add_view(TicketControls())
         self.add_view(onboarding.OnboardingPanel())
         self.add_view(onboarding.AgreementView())
+        self.add_view(career.CareerPanel())
+        self.add_view(career.ReviewView())
 
     async def on_message(self, message):
         if message.author.bot or not message.guild:
@@ -1558,7 +1561,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career"}
         )
         if not recognized:
             return
@@ -1574,6 +1577,14 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
+        if command == "$career":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            try:
+                await message.channel.send(view=career.CareerPanel(), allowed_mentions=NO_PINGS)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not send career panel in channel %s", message.channel.id)
+            return
         if command == "$whitelisted":
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return

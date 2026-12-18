@@ -4,6 +4,8 @@ import discord
 
 STAFF_GUILD = 1583263987909263362
 ONBOARDING_ROLES = (1583267152029294776, 1583264043806761010, 1583264044389892287)
+MAIN_GUILD = 1579407108598669435
+MAIN_ONBOARDING_ROLES = (1579408438579044412, 1579410609345138779, 1579410561156911174, 1579407246235017310, 1579407246813560862)
 
 SECTIONS = (
     ("Section I | Introduction", (
@@ -66,33 +68,40 @@ class AgreementView(discord.ui.View):
             await interaction.response.send_message("Please use the agreement in your direct messages.", ephemeral=True)
             return
         await interaction.response.defer(thinking=True)
-        guild = interaction.client.get_guild(STAFF_GUILD)
-        if guild is None:
-            await interaction.followup.send("I can't reach the staff server right now. Please contact management.")
+        assignments = []
+        for guild_id, role_ids, label in (
+            (STAFF_GUILD, ONBOARDING_ROLES, "staff server"),
+            (MAIN_GUILD, MAIN_ONBOARDING_ROLES, "main server"),
+        ):
+            guild = interaction.client.get_guild(guild_id)
+            if guild is None:
+                await interaction.followup.send(f"I can't reach the {label}. Please contact management.")
+                return
+            try:
+                member = await guild.fetch_member(interaction.user.id)
+            except discord.NotFound:
+                await interaction.followup.send(f"You must join the {label} before completing onboarding.")
+                return
+            except discord.HTTPException:
+                await interaction.followup.send(f"I couldn't check your membership in the {label}. Please try again or contact management.")
+                return
+            roles = [guild.get_role(role_id) for role_id in role_ids]
+            me = guild.me
+            if any(role is None for role in roles) or me is None or not me.guild_permissions.manage_roles or any(role >= me.top_role for role in roles if role):
+                await interaction.followup.send(f"I couldn't assign roles in the {label}. Please ask management to check my role permissions and role order.")
+                return
+            assignments.append((member, [role for role in roles if role not in member.roles]))
+        if not any(missing for _, missing in assignments):
+            await interaction.followup.send("You're already onboarded and have the roles in both servers.")
             return
         try:
-            member = await guild.fetch_member(interaction.user.id)
-        except discord.NotFound:
-            await interaction.followup.send("You must be a member of the staff server to receive these roles.")
-            return
+            for member, missing in assignments:
+                if missing:
+                    await member.add_roles(*missing, reason="Staff member agreed to the Carolina Roleplay onboarding handbook")
         except discord.HTTPException:
-            await interaction.followup.send("I couldn't check your staff membership. Please try again or contact management.")
+            await interaction.followup.send("I couldn't add every role in both servers. Some may already have been added. Please try Yes again or contact management.")
             return
-        roles = [guild.get_role(role_id) for role_id in ONBOARDING_ROLES]
-        me = guild.me
-        if any(role is None for role in roles) or me is None or not me.guild_permissions.manage_roles or any(role >= me.top_role for role in roles if role):
-            await interaction.followup.send("I couldn't assign the onboarding roles. Please ask management to check the bot's role permissions and role order.")
-            return
-        missing = [role for role in roles if role not in member.roles]
-        if not missing:
-            await interaction.followup.send("You're already onboarded and have all three roles.")
-            return
-        try:
-            await member.add_roles(*missing, reason="Staff member agreed to the Carolina Roleplay onboarding handbook")
-        except discord.HTTPException:
-            await interaction.followup.send("I couldn't assign all of your roles. Please contact management; they can check your roles and my permissions.")
-            return
-        await interaction.followup.send("Thank you for agreeing! Your onboarding roles have been added. Welcome to the team.")
+        await interaction.followup.send("Thank you for agreeing! Your onboarding roles have been added in both servers. Welcome to the team.")
 
     @discord.ui.button(label="No, I do not agree", style=discord.ButtonStyle.secondary, custom_id="carolina:onboarding:decline:v1")
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
