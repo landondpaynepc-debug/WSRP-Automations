@@ -21,6 +21,7 @@ from aiohttp import web
 import moderation
 import onboarding
 import career
+import voice_session_lock
 import global_moderation
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
@@ -1666,6 +1667,21 @@ class WSRP(discord.Client):
                     return
                 except discord.Forbidden:
                     pass
+                try:
+                    if command == "$ssd":
+                        affected, failed = await voice_session_lock.lock_channels(message.guild)
+                        warning = "No voice channels were found in the session category." if not affected else (
+                            f"Could not lock {failed} voice channel(s); please check channel permissions." if failed else None
+                        )
+                    else:
+                        _, failed = await voice_session_lock.unlock_channels(message.guild)
+                        warning = f"Could not restore {failed} voice channel(s); check permissions and retry $ssu." if failed else None
+                    if warning:
+                        await message.channel.send("Staff: " + warning, allowed_mentions=NO_PINGS, delete_after=60)
+                except (discord.HTTPException, OSError, ValueError):
+                    log.exception("Could not update session voice permissions for %s", command)
+                    await message.channel.send("Staff: I couldn't update session voice permissions. Check my permissions and try the command again.",
+                                               allowed_mentions=NO_PINGS, delete_after=60)
                 try:
                     await change_session(message, command)
                 except discord.HTTPException:
