@@ -297,8 +297,14 @@ async def shutdown_game():
 
 async def change_session(message, command):
     channel = message.guild.get_channel(SESSION_CHANNEL)
+    if channel is None:
+        channel = await message.guild.fetch_channel(SESSION_CHANNEL)
     async with vote_lock:
-        previous, _, _ = await latest_event(channel, {"$ssd", "$ssu"})
+        try:
+            previous, _, _ = await latest_event(channel, {"$ssd", "$ssu"})
+        except (discord.HTTPException, ValueError):
+            log.warning("Could not read session history in channel %s", channel.id)
+            previous = None
         poll, tokens = None, []
         sources = [channel, message.channel, last_vote_channel]
         if last_vote_channel is None and command == "$ssu":
@@ -312,7 +318,7 @@ async def change_session(message, command):
                 continue
             try:
                 found, _, marks = await latest_event(source, {"$ssv"}, after=cutoff)
-            except discord.Forbidden:
+            except (discord.HTTPException, ValueError):
                 continue
             if found and (poll is None or found.id > poll.id):
                 poll, tokens = found, marks
@@ -321,13 +327,32 @@ async def change_session(message, command):
             if not message.guild.chunked:
                 await message.guild.chunk(cache=True)
             ids = [m.id for m in message.guild.members if vote_token(poll.id, m.id) in tokens]
-        note = await shutdown_game() if command == "$ssd" else None
         allowed = discord.AllowedMentions(everyone=True, replied_user=False, users=[discord.Object(id=i) for i in ids],
                                           roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
-        if note:
-            log.warning("WSRP shutdown command %s: %s", message.id, note)
         await deliver_panel(channel, view=announcement_view(command, member_ids=ids),
                            nonce=message.id, allowed_mentions=allowed if command == "$ssu" else NO_PINGS)
+        warning = None
+        try:
+            if command == "$ssd":
+                affected, failed = await voice_session_lock.lock_channels(message.guild)
+                warning = "No voice channels were found in the session category." if not affected else (
+                    f"Could not lock {failed} voice channel(s); please check channel permissions." if failed else None
+                )
+            else:
+                _, failed = await voice_session_lock.unlock_channels(message.guild)
+                warning = f"Could not restore {failed} voice channel(s); check permissions and retry $ssu." if failed else None
+        except (discord.HTTPException, OSError, ValueError):
+            log.exception("Could not update session voice permissions for %s", command)
+            warning = "I couldn't update session voice permissions. Check my permissions and try the command again."
+        if warning:
+            try:
+                await message.channel.send("Staff: " + warning, allowed_mentions=NO_PINGS, delete_after=60)
+            except discord.HTTPException:
+                log.warning("Could not send session voice permission warning")
+        if command == "$ssd":
+            note = await shutdown_game()
+            if note:
+                log.warning("WSRP shutdown command %s: %s", message.id, note)
         if poll:
             try:
                 await deliver_panel(poll, view=announcement_view("$ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
@@ -1664,24 +1689,9 @@ class WSRP(discord.Client):
                 try:
                     await message.delete()
                 except discord.NotFound:
-                    return
+                    pass
                 except discord.Forbidden:
                     pass
-                try:
-                    if command == "$ssd":
-                        affected, failed = await voice_session_lock.lock_channels(message.guild)
-                        warning = "No voice channels were found in the session category." if not affected else (
-                            f"Could not lock {failed} voice channel(s); please check channel permissions." if failed else None
-                        )
-                    else:
-                        _, failed = await voice_session_lock.unlock_channels(message.guild)
-                        warning = f"Could not restore {failed} voice channel(s); check permissions and retry $ssu." if failed else None
-                    if warning:
-                        await message.channel.send("Staff: " + warning, allowed_mentions=NO_PINGS, delete_after=60)
-                except (discord.HTTPException, OSError, ValueError):
-                    log.exception("Could not update session voice permissions for %s", command)
-                    await message.channel.send("Staff: I couldn't update session voice permissions. Check my permissions and try the command again.",
-                                               allowed_mentions=NO_PINGS, delete_after=60)
                 try:
                     await change_session(message, command)
                 except discord.HTTPException:
@@ -1885,3 +1895,5 @@ if __name__ == "__main__":
     intents.voice_states = True
     intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
+
+
