@@ -1,6 +1,5 @@
 """Private staff applications and role-restricted review."""
 import asyncio
-import io
 import logging
 import re
 
@@ -33,17 +32,62 @@ QUESTIONS = (
 )
 
 
-def question_text(index):
+def question_embed(index):
     section = ("General Information" if index < 4 else "Experience & Qualifications" if index < 8
                else "Knowledge & Scenarios" if index < 12 else "Acknowledgment")
-    return f"**Section {section} — Question {index + 1}/{len(QUESTIONS)}**\n{QUESTIONS[index]}"
+    return discord.Embed(title=f"{section} | Question {index + 1}/{len(QUESTIONS)}", description=QUESTIONS[index])
 
 
-def transcript(user, answers):
-    result = ["Carolina Roleplay | Staff Application", f"Applicant: {user} ({user.id})", ""]
-    for i, answer in enumerate(answers):
-        result.extend((f"{i + 1}. {QUESTIONS[i]}", answer, ""))
-    return "\n".join(result)
+def dm_embed(title, description):
+    return discord.Embed(title=title, description=description)
+
+
+def text_units(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def answer_chunks(text, limit=900):
+    chunks, current, size = [], [], 0
+    for char in text:
+        count = text_units(char)
+        if size + count > limit:
+            chunks.append("".join(current))
+            current, size = [], 0
+        current.append(char)
+        size += count
+    if current:
+        chunks.append("".join(current))
+    return chunks or ["(No answer)"]
+
+
+def application_embeds(user, answers):
+    """Keep every answer visible while respecting Discord's embed limits."""
+    pages = []
+
+    def new_page():
+        embed = discord.Embed(title="Staff Application | Answers", description=f"Applicant: {user.mention}")
+        embed.set_footer(text=f"Applicant ID: {user.id}")
+        return embed
+
+    page = new_page()
+    size = text_units(page.title) + text_units(page.description) + text_units(page.footer.text)
+    for index, answer in enumerate(answers):
+        chunks = answer_chunks(answer)
+        for part, chunk in enumerate(chunks):
+            label = f"{index + 1}. {QUESTIONS[index]}" if part == 0 else f"{index + 1}. Answer continued"
+            label = label[:256]
+            field_size = text_units(label) + text_units(chunk)
+            if len(page.fields) >= 25 or size + field_size > 5300:
+                pages.append(page)
+                page = new_page()
+                size = text_units(page.title) + text_units(page.description) + text_units(page.footer.text)
+            page.add_field(name=label, value=chunk, inline=False)
+            size += field_size
+    pages.append(page)
+    pages[-1].title = "Staff Application | Pending"
+    for index, embed in enumerate(pages):
+        embed.description += f"\nAnswers: page {index + 1} of {len(pages)}"
+    return pages
 
 
 async def review_destination(client):
@@ -83,41 +127,47 @@ class ApplyButton(discord.ui.Button):
                 return
             try:
                 dm = await user.create_dm()
-                await dm.send("# Carolina Roleplay | Staff Application\nThank you for your interest in joining the staff team. Answer each question honestly and professionally using complete sentences. Reply to each question in this DM. Type `cancel` to stop. You have 10 minutes per question.")
+                await dm.send(embed=dm_embed("Carolina Roleplay | Staff Application", "Thank you for your interest in joining the staff team. Answer each question honestly and professionally using complete sentences. Reply to each question in this DM. Type `cancel` to stop. You have 10 minutes per question."))
             except discord.HTTPException:
                 await interaction.followup.send("I couldn't DM you. Enable direct messages from server members and try again.", ephemeral=True)
                 return
             await interaction.followup.send("Check your DMs to begin your staff application.", ephemeral=True)
             answers = []
             for index in range(len(QUESTIONS)):
-                await dm.send(question_text(index))
+                await dm.send(embed=question_embed(index))
                 def check(message):
                     return message.author.id == user.id and message.guild is None and message.channel.id == dm.id
                 while True:
                     try:
                         message = await interaction.client.wait_for("message", timeout=600, check=check)
                     except asyncio.TimeoutError:
-                        await dm.send("Your application timed out. Press Apply on the panel to start again.")
+                        await dm.send(embed=dm_embed("Application timed out", "Press Apply on the panel to start again."))
                         return
                     answer = message.content.strip()
                     if answer.lower() == "cancel":
-                        await dm.send("Your application was canceled.")
+                        await dm.send(embed=dm_embed("Application canceled", "Your application was canceled."))
                         return
                     if not answer:
-                        await dm.send("Please reply with a written answer.")
+                        await dm.send(embed=dm_embed("Written answer needed", "Please reply with a written answer."))
                         continue
                     answers.append(answer)
                     break
-            embed = discord.Embed(title="Staff Application | Pending", description=f"Applicant: {user.mention}\nReview the attached answers below.")
-            embed.set_footer(text=f"Applicant ID: {user.id}")
-            data = transcript(user, answers).encode("utf-8")
+            pages = application_embeds(user, answers)
+            sent = []
             try:
-                await destination.send(embed=embed, file=discord.File(io.BytesIO(data), filename=f"staff-application-{user.id}.txt"), view=ReviewView(), allowed_mentions=NO_PINGS)
+                for index, embed in enumerate(pages):
+                    view = ReviewView() if index == len(pages) - 1 else None
+                    sent.append(await destination.send(embed=embed, view=view, allowed_mentions=NO_PINGS))
             except discord.HTTPException:
                 log.exception("Could not submit staff application to review channel")
-                await dm.send("I couldn't submit your application. Please contact staff before trying again.")
+                for post in sent:
+                    try:
+                        await post.delete()
+                    except discord.HTTPException:
+                        log.exception("Could not remove an incomplete application page")
+                await dm.send(embed=dm_embed("Application not submitted", "I couldn't submit your application. Please contact staff before trying again."))
                 return
-            await dm.send("Thank you for your interest in Carolina Roleplay! Your application has been submitted for review. Please remain patient while staff reviews it.\n\n**Carolina Roleplay**\n*Staff Management Team*")
+            await dm.send(embed=dm_embed("Application submitted", "Thank you for your interest in Carolina Roleplay! Your application has been submitted for review. Please remain patient while staff reviews it.\n\n**Carolina Roleplay**\n*Staff Management Team*"))
         except discord.HTTPException:
             log.exception("Staff application DM failed")
         finally:
@@ -157,7 +207,7 @@ async def decide(interaction, accepted):
                 notice = f"Congratulations! Your Carolina Roleplay staff application has been accepted. Please join the staff server to complete onboarding: {STAFF_INVITE}"
             else:
                 notice = "Thank you for applying to the Carolina Roleplay Staff Team. Your application was not accepted at this time."
-            await applicant.send(notice)
+            await applicant.send(embed=dm_embed("Application accepted" if accepted else "Application update", notice))
             embed = message.embeds[0].copy()
             embed.title = "Staff Application | Accepted" if accepted else "Staff Application | Declined"
             embed.description = (embed.description or "") + f"\nReviewed by: {interaction.user.mention}"
