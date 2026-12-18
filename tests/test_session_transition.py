@@ -39,6 +39,8 @@ class TransitionTests(unittest.IsolatedAsyncioTestCase):
         self.locks = SimpleNamespace(lock_channels=AsyncMock(side_effect=lock), unlock_channels=AsyncMock(side_effect=unlock))
         self.ns = {'SESSION_CHANNEL': 12, 'vote_lock': asyncio.Lock(), 'last_vote_channel': None, 'latest_event': AsyncMock(return_value=(None, None, [])), 'shutdown_game': AsyncMock(side_effect=shutdown), 'discord': discord, 'VOTE_PING_ROLES': (), 'NO_PINGS': discord.AllowedMentions.none(), 'announcement_view': lambda *a, **k: object(), 'deliver_panel': AsyncMock(side_effect=deliver), 'voice_session_lock': self.locks, 'log': logging.getLogger('session-test')}
         exec(compile(ast.Module(body=[handler], type_ignores=[]), 'bot.py', 'exec'), self.ns)
+        recovery = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'reconcile_session_voice')
+        exec(compile(ast.Module(body=[recovery], type_ignores=[]), 'bot.py', 'exec'), self.ns)
 
     async def test_shutdown_posts_panel_before_lock(self):
         await self.ns['change_session'](self.message, '$ssd')
@@ -68,6 +70,18 @@ class TransitionTests(unittest.IsolatedAsyncioTestCase):
         self.locks.lock_channels.side_effect = None
         await self.ns['change_session'](self.message, '$ssd')
         self.assertIn('Could not lock 2', self.command_channel.send.await_args.args[0])
+
+    async def test_recovery_reapplies_the_latest_shutdown_after_restart(self):
+        self.ns['latest_event'].return_value = (object(), '$ssd', [])
+        await self.ns['reconcile_session_voice'](self.guild)
+        self.locks.lock_channels.assert_awaited_once_with(self.guild)
+        self.locks.unlock_channels.assert_not_awaited()
+
+    async def test_recovery_respects_the_latest_startup(self):
+        self.ns['latest_event'].return_value = (object(), '$ssu', [])
+        await self.ns['reconcile_session_voice'](self.guild)
+        self.locks.unlock_channels.assert_awaited_once_with(self.guild)
+        self.locks.lock_channels.assert_not_awaited()
 
 
 if __name__ == '__main__':

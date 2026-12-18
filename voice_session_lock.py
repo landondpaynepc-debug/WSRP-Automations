@@ -80,9 +80,11 @@ async def lock_channels(guild):
         category = guild.get_channel(CATEGORY_ID)
         if not isinstance(category, discord.CategoryChannel):
             raise ValueError("The session voice category was not found")
-        channels = await guild.fetch_channels()
-        voices = [channel for channel in channels if isinstance(channel, (discord.VoiceChannel, discord.StageChannel))
-                  and channel.category_id == CATEGORY_ID]
+        candidates = [channel for channel in category.channels
+                      if isinstance(channel, (discord.VoiceChannel, discord.StageChannel))]
+        # Fetch only known voice channels: another channel in the guild may have
+        # a Discord type that this discord.py version cannot deserialize.
+        voices = [await guild.fetch_channel(channel.id) for channel in candidates]
         saved = load_state()
         for channel in voices:
             additions = targets_for_lock(channel, guild.default_role.id)

@@ -360,6 +360,24 @@ async def change_session(message, command):
                 log.warning("Could not close session vote %s", poll.id)
 
 
+async def reconcile_session_voice(guild):
+    """Reapply the latest session state after a restart without reposting it."""
+    try:
+        async with vote_lock:
+            channel = guild.get_channel(SESSION_CHANNEL)
+            if channel is None:
+                channel = await guild.fetch_channel(SESSION_CHANNEL)
+            _, command, _ = await latest_event(channel, {"$ssd", "$ssu"})
+            if command == "$ssd":
+                affected, failed = await voice_session_lock.lock_channels(guild)
+                log.info("Session voice recovery: locked=%s failed=%s", affected, failed)
+            elif command == "$ssu":
+                remaining, failed = await voice_session_lock.unlock_channels(guild)
+                log.info("Session voice recovery: remaining=%s failed=%s", remaining, failed)
+    except (discord.HTTPException, OSError, ValueError, discord.InvalidData):
+        log.exception("Could not reconcile session voice permissions after startup")
+
+
 class SessionRefresh(discord.ui.Button):
     def __init__(self, label="Refresh"):
         styles = {"Online": discord.ButtonStyle.success, "Offline": discord.ButtonStyle.danger}
@@ -723,10 +741,10 @@ async def repost_channel_photo(message):
         gallery_items = []
         for index, (attachment, suffix) in enumerate(images):
             filename = f"photo-{index + 1}{suffix}"
-            file = await attachment.to_file(filename=filename, use_cached=True, spoiler=False)
+            file = await attachment.to_file(filename=filename, use_cached=True, spoiler=attachment.is_spoiler())
             files.append(file)
             gallery_items.append(discord.MediaGalleryItem(
-                "attachment://" + filename, description=attachment.description,
+                "attachment://" + file.filename, description=attachment.description,
                 spoiler=attachment.is_spoiler()))
         contents = f"📎 | {message.author.mention}"
         if message.content:
@@ -744,6 +762,14 @@ async def repost_channel_photo(message):
     finally:
         for file in files:
             file.close()
+    # Do not remove a user's photo unless every attachment was reposted.
+    if not getattr(message, "stickers", None):
+        try:
+            await message.delete()
+        except discord.NotFound:
+            pass
+        except discord.HTTPException:
+            log.exception("Could not delete the original photo in channel %s", message.channel.id)
 
 
 async def dashboard_channel(guild):
@@ -1399,6 +1425,7 @@ class WSRP(discord.Client):
             self.health_runner = runner
 
         if guild and not self.checked_assistance:
+            asyncio.create_task(reconcile_session_voice(guild))
             self.schedule_staff_refresh()
             self.checked_assistance = True
             asyncio.create_task(refresh_legacy_community_panels(guild))
@@ -1895,5 +1922,7 @@ if __name__ == "__main__":
     intents.voice_states = True
     intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
+
+
 
 

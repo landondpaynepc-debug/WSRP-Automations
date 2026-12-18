@@ -35,7 +35,8 @@ class Voice:
 
 
 class Category:
-    pass
+    def __init__(self, channels):
+        self.channels = channels
 
 
 class VoiceLockTests(unittest.IsolatedAsyncioTestCase):
@@ -58,13 +59,14 @@ class VoiceLockTests(unittest.IsolatedAsyncioTestCase):
         self.channel.permissions[(0, 2)] = discord.PermissionOverwrite(view_channel=True, connect=True)
         self.channel.permissions[(0, 3)] = discord.PermissionOverwrite(view_channel=True, connect=False)
         roles = {role.id: role for role in (self.everyone, self.allowed, self.denied)}
-        self.guild = SimpleNamespace(default_role=self.everyone, get_channel=lambda _: Category(), get_role=roles.get,
+        self.guild = SimpleNamespace(default_role=self.everyone, get_channel=lambda _: Category([self.channel]), get_role=roles.get,
                                      get_member=lambda _: None, fetch_member=AsyncMock(),
-                                     fetch_channels=AsyncMock(return_value=[self.channel]),
+                                     fetch_channels=AsyncMock(side_effect=RuntimeError('unsupported channel type 20')),
                                      fetch_channel=AsyncMock(return_value=self.channel))
 
     async def test_lock_and_restart_safe_restore_preserve_prior_permissions(self):
         self.assertEqual(await locks.lock_channels(self.guild), (1, 0))
+        self.guild.fetch_channels.assert_not_awaited()
         for role in (self.everyone, self.allowed, self.denied):
             self.assertFalse(self.channel.overwrites_for(role).connect)
             self.assertTrue(self.channel.overwrites_for(role).view_channel)
