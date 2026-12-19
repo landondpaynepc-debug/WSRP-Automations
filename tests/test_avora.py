@@ -32,15 +32,17 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
                         'log': logging.getLogger('avora-test')})
         exec(compile(ast.Module(body=[refresher], type_ignores=[]), 'bot.py', 'exec'), self.ns)
 
-    async def test_panel_has_banner_and_only_avora_link(self):
+    async def test_panel_has_banner_and_both_links(self):
         panel = self.ns['AvoraPanel']()
         self.assertTrue(panel.is_persistent())
         items = list(panel.walk_children())
         gallery = next(item for item in items if isinstance(item, discord.ui.MediaGallery))
         self.assertEqual(str(gallery.items[0].media.url), self.ns['AVORA_BANNER'])
         buttons = [item for item in items if isinstance(item, discord.ui.Button)]
-        self.assertEqual(len(buttons), 1)
+        self.assertEqual(len(buttons), 2)
         self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
+        self.assertEqual(buttons[1].label, 'Department Website')
+        self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#departments')
 
     async def test_existing_panel_is_refreshed_without_regulations_button(self):
         from discord.components import _component_factory
@@ -58,8 +60,10 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
         await self.ns['refresh_legacy_community_panels'](guild)
         updated = post.edit.await_args.kwargs['view']
         buttons = [item for item in updated.walk_children() if isinstance(item, discord.ui.Button)]
-        self.assertEqual(len(buttons), 1)
+        self.assertEqual(len(buttons), 2)
         self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
+        self.assertEqual(buttons[1].label, 'Department Website')
+        self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#departments')
 
     async def test_avora_command_is_recognized_and_staff_can_post(self):
         channel = SimpleNamespace(id=5, send=AsyncMock())
