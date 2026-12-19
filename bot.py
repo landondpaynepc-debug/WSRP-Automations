@@ -658,8 +658,8 @@ def boutique_panel():
     return view
 
 
-def whitelisted_panel():
-    rules = (
+def unwhitelisted_rules():
+    return (
         "## Unwhitelisted Regulations\n"
         "All unwhitelisted personnel must follow these regulations while on duty.\n\n"
         "### Law Enforcement Regulations\n"
@@ -680,6 +680,10 @@ def whitelisted_panel():
         "- Personnel must follow instructions from staff and department supervisors.\n"
         "- Failure to comply may result in disciplinary action."
     )
+
+
+def whitelisted_panel():
+    rules = unwhitelisted_rules()
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
         discord.ui.MediaGallery(
@@ -690,6 +694,47 @@ def whitelisted_panel():
         discord.ui.TextDisplay("-# Carolina Roleplay | Whitelisted Regulations"),
     ))
     return view
+
+
+AVORA_URL = "https://avorabot.online/panel/76dd6f88-57c1-4162-8656-da75b409f13f"
+AVORA_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-avora.webp"
+
+
+class AvoraRulesButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="Unwhitelisted Regulations", style=discord.ButtonStyle.secondary,
+                         custom_id="carolina:avora:regulations:v1")
+
+    async def callback(self, interaction):
+        if interaction.guild_id != GUILD:
+            await interaction.response.send_message("This panel is available in the Carolina Roleplay server.", ephemeral=True)
+            return
+        text = unwhitelisted_rules().removeprefix("## Unwhitelisted Regulations\n")
+        await interaction.response.send_message(
+            embed=discord.Embed(title="Unwhitelisted Regulations", description=text),
+            ephemeral=True, allowed_mentions=NO_PINGS,
+        )
+
+
+class AvoraPanel(discord.ui.LayoutView):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Container(
+            discord.ui.MediaGallery(discord.MediaGalleryItem(AVORA_BANNER, description="Carolina Roleplay Avora")),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay(
+                "> Avora is the CAD system for Carolina Roleplay. Use it to coordinate "
+                "communications, incidents, and department operations in ER:LC. "
+                "Follow your department's procedures when using the system."
+            ),
+            discord.ui.Separator(),
+            discord.ui.ActionRow(
+                discord.ui.Button(label="Join Avora", url=AVORA_URL),
+                AvoraRulesButton(),
+            ),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay("-# Carolina Roleplay | Avora"),
+        ))
 
 
 async def refresh_legacy_community_panels(guild):
@@ -1596,6 +1641,7 @@ class WSRP(discord.Client):
         self.add_view(onboarding.AgreementView())
         self.add_view(career.CareerPanel())
         self.add_view(career.ReviewView())
+        self.add_view(AvoraPanel())
 
     async def on_message(self, message):
         if message.author.bot or not message.guild:
@@ -1624,7 +1670,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora"}
         )
         if not recognized:
             return
@@ -1640,6 +1686,14 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
+        if command == "$avora":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            try:
+                await message.channel.send(view=AvoraPanel(), allowed_mentions=NO_PINGS)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not send Avora panel in channel %s", message.channel.id)
+            return
         if command == "$poll":
             if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
                 return
@@ -1947,6 +2001,8 @@ if __name__ == "__main__":
     intents.voice_states = True
     intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
+
+
 
 
 
