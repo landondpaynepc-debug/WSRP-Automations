@@ -52,6 +52,32 @@ class MemberCountTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(command.to_dict(tree)['name'], 'membercount')
         self.assertEqual(command.to_dict(tree)['options'], [])
 
+    async def test_global_registration_keeps_other_commands(self):
+        client = discord.Client(intents=discord.Intents.none())
+        tree = discord.app_commands.CommandTree(client)
+        old = [
+            {'id': '1', 'name': 'membercount', 'description': membercount.COMMAND_DESCRIPTION, 'type': 1},
+            {'id': '2', 'name': 'another', 'description': 'Keep me', 'type': 1},
+        ]
+        http = SimpleNamespace(upsert_global_command=AsyncMock(return_value={}), get_guild_commands=AsyncMock(return_value=old), delete_guild_command=AsyncMock())
+        fake_client = SimpleNamespace(application_id=123, http=http)
+        self.assertTrue(await membercount.register_global(fake_client, tree, 456))
+        payload = http.upsert_global_command.await_args.args[1]
+        self.assertEqual(payload['name'], 'membercount')
+        self.assertEqual(payload['contexts'], [0])
+        http.delete_guild_command.assert_awaited_once_with(123, 456, 1)
+        self.assertIsNotNone(tree.get_command('membercount'))
+
+    async def test_failed_global_registration_keeps_existing_guild_command(self):
+        client = discord.Client(intents=discord.Intents.none())
+        tree = discord.app_commands.CommandTree(client)
+        response = SimpleNamespace(status=403, reason='Forbidden')
+        error = discord.HTTPException(response, 'Cannot register')
+        http = SimpleNamespace(upsert_global_command=AsyncMock(side_effect=error), get_guild_commands=AsyncMock(), delete_guild_command=AsyncMock())
+        self.assertFalse(await membercount.register_global(SimpleNamespace(application_id=123, http=http), tree, 456))
+        http.get_guild_commands.assert_not_awaited()
+        http.delete_guild_command.assert_not_awaited()
+
 
 if __name__ == '__main__':
     unittest.main()

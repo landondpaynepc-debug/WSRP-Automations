@@ -4,6 +4,7 @@ import logging
 import discord
 
 log = logging.getLogger(__name__)
+COMMAND_DESCRIPTION = "Show member, online, and boost counts."
 
 
 def number(value, *, approximate=False):
@@ -59,4 +60,27 @@ async def show(interaction: discord.Interaction):
         fresh = None
     embed = make_embed(guild, fresh, has_presence_intent=interaction.client.intents.presences)
     await interaction.followup.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+
+
+async def register_global(client, tree, old_guild_id):
+    """Register one global command without replacing other app commands."""
+    command = discord.app_commands.Command(name="membercount", description=COMMAND_DESCRIPTION, callback=show)
+    discord.app_commands.guild_only()(command)
+    tree.add_command(command)
+    try:
+        await client.http.upsert_global_command(client.application_id, command.to_dict(tree))
+    except discord.HTTPException:
+        log.exception("Could not register the global /membercount command")
+        return False
+
+    # Remove only the old copy created by this bot, to avoid duplicate entries.
+    try:
+        commands = await client.http.get_guild_commands(client.application_id, old_guild_id)
+        for old in commands:
+            if (old.get("type", 1) == 1 and old.get("name") == "membercount"
+                    and old.get("description") == COMMAND_DESCRIPTION):
+                await client.http.delete_guild_command(client.application_id, old_guild_id, int(old["id"]))
+    except discord.HTTPException:
+        log.exception("Could not remove the previous server-only /membercount command")
+    return True
 
