@@ -714,7 +714,7 @@ class AvoraPanel(discord.ui.LayoutView):
             discord.ui.Separator(),
             discord.ui.ActionRow(
                 discord.ui.Button(label="Join Avora", url=AVORA_URL),
-                discord.ui.Button(label="Department Website", url="https://avorabot.online/carolina#departments"),
+                discord.ui.Button(label="Department Website", url="https://avorabot.online/carolina#department"),
             ),
             discord.ui.Separator(),
             discord.ui.TextDisplay("-# Carolina Roleplay | Avora"),

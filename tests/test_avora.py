@@ -42,7 +42,7 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(buttons), 2)
         self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
         self.assertEqual(buttons[1].label, 'Department Website')
-        self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#departments')
+        self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#department')
 
     async def test_existing_panel_is_refreshed_without_regulations_button(self):
         from discord.components import _component_factory
@@ -63,7 +63,7 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(buttons), 2)
         self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
         self.assertEqual(buttons[1].label, 'Department Website')
-        self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#departments')
+        self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#department')
 
     async def test_avora_command_is_recognized_and_staff_can_post(self):
         channel = SimpleNamespace(id=5, send=AsyncMock())
