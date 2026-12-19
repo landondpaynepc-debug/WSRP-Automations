@@ -1,4 +1,5 @@
 import ast
+import logging
 import pathlib
 import unittest
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tree = ast.parse(pathlib.Path('bot.py').read_text(encoding='utf-8'))
         nodes = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))
-                 and node.name in ('unwhitelisted_rules', 'whitelisted_panel', 'AvoraRulesButton', 'AvoraPanel')]
+                 and node.name in ('unwhitelisted_rules', 'whitelisted_panel', 'AvoraPanel')]
         self.ns = {'discord': discord, 'GUILD': 1, 'NO_PINGS': discord.AllowedMentions.none(),
                    'WHITELISTED_BANNER': 'https://example.com/rules.webp',
                    'AVORA_BANNER': 'https://example.com/avora.webp',
@@ -25,37 +26,40 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
                         'SESSION_ART': {}, 'TEAMS': {'staff': ('staff', 3, '')},
                         'is_staff': lambda author, role_ids: author.staff})
         exec(compile(ast.Module(body=methods, type_ignores=[]), 'bot.py', 'exec'), self.ns)
+        refresher = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
+                         and node.name == 'refresh_legacy_community_panels')
+        self.ns.update({'departments_panel': lambda: None, 'boutique_panel': lambda: None,
+                        'log': logging.getLogger('avora-test')})
+        exec(compile(ast.Module(body=[refresher], type_ignores=[]), 'bot.py', 'exec'), self.ns)
 
-    async def test_panel_has_banner_link_and_persistent_rules_button(self):
+    async def test_panel_has_banner_and_only_avora_link(self):
         panel = self.ns['AvoraPanel']()
         self.assertTrue(panel.is_persistent())
         items = list(panel.walk_children())
         gallery = next(item for item in items if isinstance(item, discord.ui.MediaGallery))
         self.assertEqual(str(gallery.items[0].media.url), self.ns['AVORA_BANNER'])
         buttons = [item for item in items if isinstance(item, discord.ui.Button)]
-        self.assertEqual(len(buttons), 2)
+        self.assertEqual(len(buttons), 1)
         self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
-        self.assertEqual(buttons[1].custom_id, 'carolina:avora:regulations:v1')
 
-    async def test_rules_are_private_and_match_existing_panel(self):
-        interaction = SimpleNamespace(guild_id=1, response=SimpleNamespace(send_message=AsyncMock()))
-        await self.ns['AvoraRulesButton']().callback(interaction)
-        kwargs = interaction.response.send_message.await_args.kwargs
-        self.assertTrue(kwargs['ephemeral'])
-        embed = kwargs['embed']
-        self.assertEqual(embed.title, 'Unwhitelisted Regulations')
-        self.assertNotIn('## Unwhitelisted Regulations', embed.description)
-        self.assertIn('4##', embed.description)
-        self.assertIn('Fire Department Regulations', embed.description)
-        panel = self.ns['whitelisted_panel']()
-        rules = next(item.content for item in panel.walk_children()
-                     if isinstance(item, discord.ui.TextDisplay) and item.content.startswith('## Unwhitelisted'))
-        self.assertEqual(rules, '## Unwhitelisted Regulations\n' + embed.description)
-
-    async def test_button_does_not_serve_other_servers(self):
-        interaction = SimpleNamespace(guild_id=2, response=SimpleNamespace(send_message=AsyncMock()))
-        await self.ns['AvoraRulesButton']().callback(interaction)
-        self.assertIn('Carolina Roleplay server', interaction.response.send_message.await_args.args[0])
+    async def test_existing_panel_is_refreshed_without_regulations_button(self):
+        from discord.components import _component_factory
+        old = self.ns['AvoraPanel']()
+        row = next(item for item in old.walk_children() if isinstance(item, discord.ui.ActionRow))
+        row.add_item(discord.ui.Button(label='Unwhitelisted Regulations', style=discord.ButtonStyle.secondary,
+                                       custom_id='carolina:avora:regulations:v1'))
+        post = SimpleNamespace(author=SimpleNamespace(id=7),
+                               components=[_component_factory(part) for part in old.to_components()], edit=AsyncMock())
+        async def history(**kwargs):
+            yield post
+        channel = SimpleNamespace(topic='', permissions_for=lambda _: SimpleNamespace(view_channel=True, read_message_history=True),
+                                  history=history)
+        guild = SimpleNamespace(text_channels=[channel], me=SimpleNamespace(id=7))
+        await self.ns['refresh_legacy_community_panels'](guild)
+        updated = post.edit.await_args.kwargs['view']
+        buttons = [item for item in updated.walk_children() if isinstance(item, discord.ui.Button)]
+        self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
 
     async def test_avora_command_is_recognized_and_staff_can_post(self):
         channel = SimpleNamespace(id=5, send=AsyncMock())

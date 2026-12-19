@@ -53,7 +53,7 @@ def help_panel(message):
         "**$department**\nPost the Carolina Roleplay department invite links with the departments banner.",
         "**$boutique**\nPost the Carolina Roleplay boutique panel and its coming-soon notice.",
         "**$whitelisted**\nPost the unwhitelisted personnel regulations panel.",
-        "**$avora**\nPost the Avora CAD panel and regulations link.",
+        "**$avora**\nPost the Avora CAD panel and link.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):

@@ -700,22 +700,6 @@ AVORA_URL = "https://avorabot.online/panel/76dd6f88-57c1-4162-8656-da75b409f13f"
 AVORA_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-avora.webp"
 
 
-class AvoraRulesButton(discord.ui.Button):
-    def __init__(self):
-        super().__init__(label="Unwhitelisted Regulations", style=discord.ButtonStyle.secondary,
-                         custom_id="carolina:avora:regulations:v1")
-
-    async def callback(self, interaction):
-        if interaction.guild_id != GUILD:
-            await interaction.response.send_message("This panel is available in the Carolina Roleplay server.", ephemeral=True)
-            return
-        text = unwhitelisted_rules().removeprefix("## Unwhitelisted Regulations\n")
-        await interaction.response.send_message(
-            embed=discord.Embed(title="Unwhitelisted Regulations", description=text),
-            ephemeral=True, allowed_mentions=NO_PINGS,
-        )
-
-
 class AvoraPanel(discord.ui.LayoutView):
     def __init__(self):
         super().__init__(timeout=None)
@@ -730,7 +714,6 @@ class AvoraPanel(discord.ui.LayoutView):
             discord.ui.Separator(),
             discord.ui.ActionRow(
                 discord.ui.Button(label="Join Avora", url=AVORA_URL),
-                AvoraRulesButton(),
             ),
             discord.ui.Separator(),
             discord.ui.TextDisplay("-# Carolina Roleplay | Avora"),
@@ -745,6 +728,7 @@ async def refresh_legacy_community_panels(guild):
         "-# Wisconsin State Roleplay | Boutique": boutique_panel,
         "-# Wisconsin State Roleplay | Whitelisted Regulations": whitelisted_panel,
         "-# Carolina Roleplay | Whitelisted Regulations": whitelisted_panel,
+        "-# Carolina Roleplay | Avora": AvoraPanel,
     }
     for channel in guild.text_channels:
         if (channel.topic or "").startswith("wsrp-ticket/"):
@@ -1641,7 +1625,6 @@ class WSRP(discord.Client):
         self.add_view(onboarding.AgreementView())
         self.add_view(career.CareerPanel())
         self.add_view(career.ReviewView())
-        self.add_view(AvoraPanel())
 
     async def on_message(self, message):
         if message.author.bot or not message.guild:
@@ -2001,6 +1984,8 @@ if __name__ == "__main__":
     intents.voice_states = True
     intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
+
+
 
 
 
