@@ -22,6 +22,7 @@ import moderation
 import onboarding
 import career
 import polls
+import membercount
 import voice_session_lock
 import global_moderation
 from livery import LiveryMonitor
@@ -1573,6 +1574,19 @@ class WSRP(discord.Client):
         await super().close()
 
     async def setup_hook(self):
+        self.command_tree = discord.app_commands.CommandTree(self)
+        count_command = discord.app_commands.Command(
+            name="membercount", description="Show member, online, and boost counts.",
+            callback=membercount.show,
+        )
+        self.command_tree.add_command(count_command, guild=discord.Object(id=GUILD))
+        try:
+            # Upsert this one command without replacing other application commands.
+            await self.http.upsert_guild_command(
+                self.application_id, GUILD, count_command.to_dict(self.command_tree),
+            )
+        except discord.HTTPException:
+            log.exception("Could not register /membercount in guild %s", GUILD)
         self.poll_manager = polls.PollManager(self)
         self.poll_manager.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
@@ -1942,6 +1956,8 @@ if __name__ == "__main__":
     intents.voice_states = True
     intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
+
+
 
 
 
