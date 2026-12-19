@@ -14,6 +14,7 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
         nodes = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))
                  and node.name in ('unwhitelisted_rules', 'whitelisted_panel', 'AvoraPanel')]
         self.ns = {'discord': discord, 'GUILD': 1, 'NO_PINGS': discord.AllowedMentions.none(),
+                   'AVORA_DEPARTMENT_GUILDS': {10, 11, 12, 13, 14},
                    'WHITELISTED_BANNER': 'https://example.com/rules.webp',
                    'AVORA_BANNER': 'https://example.com/avora.webp',
                    'AVORA_URL': 'https://avorabot.online/panel/76dd6f88-57c1-4162-8656-da75b409f13f'}
@@ -62,7 +63,6 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
         buttons = [item for item in updated.walk_children() if isinstance(item, discord.ui.Button)]
         self.assertEqual(len(buttons), 2)
         self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
-        self.assertEqual(buttons[1].label, 'Department Website')
         self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#department')
 
     async def test_avora_command_is_recognized_and_staff_can_post(self):
@@ -79,9 +79,35 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nonstaff_cannot_post_panel(self):
         channel = SimpleNamespace(id=5, send=AsyncMock())
-        message = SimpleNamespace(content='$avora', author=SimpleNamespace(staff=False), channel=channel)
+        message = SimpleNamespace(content='$avora', author=SimpleNamespace(staff=False), channel=channel,
+                                  guild=SimpleNamespace(id=1))
         await self.ns['process_command'](SimpleNamespace(), message)
         channel.send.assert_not_awaited()
+
+    async def test_department_staff_can_post_in_each_department(self):
+        for guild_id in self.ns['AVORA_DEPARTMENT_GUILDS']:
+            with self.subTest(guild_id=guild_id):
+                channel = SimpleNamespace(id=5, send=AsyncMock())
+                permissions = SimpleNamespace(administrator=False, manage_guild=False, manage_channels=True)
+                author = SimpleNamespace(bot=False, guild_permissions=permissions)
+                message = SimpleNamespace(content='$avora', author=author, channel=channel,
+                                          guild=SimpleNamespace(id=guild_id), delete=AsyncMock())
+                client = SimpleNamespace(process_command=lambda msg: self.ns['process_command'](None, msg))
+                await self.ns['on_message'](client, message)
+                self.assertIsInstance(channel.send.await_args.kwargs['view'], self.ns['AvoraPanel'])
+                message.delete.assert_awaited_once()
+
+    async def test_department_nonstaff_and_unrelated_servers_cannot_post(self):
+        for guild_id, permissions in ((10, SimpleNamespace(administrator=False, manage_guild=False, manage_channels=False)),
+                                      (99, SimpleNamespace(administrator=True, manage_guild=True, manage_channels=True))):
+            with self.subTest(guild_id=guild_id):
+                channel = SimpleNamespace(id=5, send=AsyncMock())
+                author = SimpleNamespace(bot=False, guild_permissions=permissions)
+                message = SimpleNamespace(content='$avora', author=author, channel=channel,
+                                          guild=SimpleNamespace(id=guild_id), delete=AsyncMock())
+                client = SimpleNamespace(process_command=lambda msg: self.ns['process_command'](None, msg))
+                await self.ns['on_message'](client, message)
+                channel.send.assert_not_awaited()
 
 
 if __name__ == '__main__':

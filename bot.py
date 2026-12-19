@@ -698,6 +698,13 @@ def whitelisted_panel():
 
 AVORA_URL = "https://avorabot.online/panel/76dd6f88-57c1-4162-8656-da75b409f13f"
 AVORA_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-avora.webp"
+AVORA_DEPARTMENT_GUILDS = {
+    1582198931205390358,  # North Carolina Highway Patrol
+    1582206046770958488,  # Mecklenburg County Sheriff's Office
+    1582210213019131966,  # Charlotte Mecklenburg Police Department
+    1572470914786926602,  # Charlotte Fire & Rescue
+    1572470237398573170,  # NC Department of Transportation
+}
 
 
 class AvoraPanel(discord.ui.LayoutView):
@@ -1644,6 +1651,17 @@ class WSRP(discord.Client):
                     log.warning("Could not delete onboarding command in channel %s", message.channel.id)
             return
         if message.guild.id != GUILD:
+            if message.guild.id not in AVORA_DEPARTMENT_GUILDS or message.content.strip().lower() != "$avora":
+                return
+            try:
+                await self.process_command(message)
+            finally:
+                try:
+                    await message.delete()
+                except discord.NotFound:
+                    pass
+                except discord.HTTPException:
+                    log.warning("Could not delete Avora command in channel %s", message.channel.id)
             return
         if message.channel.id == PHOTO_CHANNEL and message.attachments:
             await repost_channel_photo(message)
@@ -1671,8 +1689,15 @@ class WSRP(discord.Client):
     async def process_command(self, message):
         command = message.content.strip().lower()
         if command == "$avora":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
-                return
+            if message.guild.id == GUILD:
+                if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                    return
+            else:
+                permissions = message.author.guild_permissions
+                if message.guild.id not in AVORA_DEPARTMENT_GUILDS or not (
+                    permissions.administrator or permissions.manage_guild or permissions.manage_channels
+                ):
+                    return
             try:
                 await message.channel.send(view=AvoraPanel(), allowed_mentions=NO_PINGS)
             except (discord.HTTPException, ValueError):
