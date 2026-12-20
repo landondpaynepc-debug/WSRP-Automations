@@ -27,6 +27,7 @@ import staff_commands
 import voice_session_lock
 import global_moderation
 import giveaways
+import staff_info
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -1695,6 +1696,19 @@ class WSRP(discord.Client):
 
     async def on_message(self, message):
         if message.author.bot or not message.guild:
+            return
+        if message.guild.id == onboarding.STAFF_GUILD and message.content.strip().lower() == "$staffinfo":
+            try:
+                await message.channel.send(view=staff_info.panel(), allowed_mentions=NO_PINGS)
+            except (discord.HTTPException, ValueError):
+                log.exception("Could not send staff information in channel %s", message.channel.id)
+            finally:
+                try:
+                    await message.delete()
+                except discord.NotFound:
+                    pass
+                except discord.HTTPException:
+                    log.warning("Could not delete staff information command in channel %s", message.channel.id)
             return
         if message.guild.id == onboarding.STAFF_GUILD and message.content.strip().lower() == "$onboarding":
             try:
