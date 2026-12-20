@@ -26,6 +26,7 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
         self.ns.update({'PHOTO_CHANNEL': 99, 'onboarding': SimpleNamespace(STAFF_GUILD=2),
                         'moderation': SimpleNamespace(COMMANDS={}), 'global_moderation': SimpleNamespace(GLOBAL_COMMANDS={}),
                         'SESSION_ART': {}, 'TEAMS': {'staff': ('staff', 3, '')},
+                        'STAFF_COMMAND_ROLES': {3},
                         'is_staff': lambda author, role_ids: author.staff})
         exec(compile(ast.Module(body=methods, type_ignores=[]), 'bot.py', 'exec'), self.ns)
         refresher = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)

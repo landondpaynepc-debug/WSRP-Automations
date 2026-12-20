@@ -78,9 +78,11 @@ GROUP_LOCK_EMOJI = 1582896966520672277
 MEMBER = NEW_MEMBER
 TEAMS = {
     "general": ("General Support", 1579408438579044412, "Server questions, technical issues, and help getting started."),
-    "management": ("Management Support", 1579407244787982388, "Staff concerns and requests that need a manager."),
-    "ownership": ("Ownership Support", 1579407241818415246, "Confidential matters that need an owner's attention."),
+    "management": ("High Rank Support", 1584120834304385065, "Staff concerns and requests that need a high rank."),
+    "ownership": ("Board of Directors", 1584120232845254666, "Matters escalated beyond High Rank Support."),
 }
+LEGACY_TICKET_ROLES = {1579407244787982388, 1579407241818415246}
+STAFF_COMMAND_ROLES = LEGACY_TICKET_ROLES | {TEAMS["general"][1]}
 BANNER = "https://cdn.discordapp.com/attachments/1478283817528852603/1582910495147425842/r2t8kfp.png"
 NO_PINGS = discord.AllowedMentions.none()
 opening = set()
@@ -528,6 +530,10 @@ class SupportButton(discord.ui.Button):
 
     async def callback(self, interaction):
         if interaction.guild_id == GUILD:
+            if self.team == "ownership":
+                await interaction.response.send_message(
+                    "Board of Directors support is available through ticket escalation.", ephemeral=True)
+                return
             await interaction.response.send_modal(Request(self.team))
 
 
@@ -893,10 +899,11 @@ class Assistance(discord.ui.LayoutView):
             discord.ui.Separator(),
             discord.ui.TextDisplay("**How can we assist you?**\nChoose the team that handles your request. The button beside each team opens a private ticket form."),
         )
-        for key, (name, _, description) in TEAMS.items():
+        for key in ("general", "management"):
+            name, _, description = TEAMS[key]
             card.add_item(discord.ui.Section(discord.ui.TextDisplay(f"**{name}**\n{description}"),
                                              accessory=SupportButton(key)))
-            if key != "ownership":
+            if key == "general":
                 card.add_item(discord.ui.Separator())
         card.add_item(discord.ui.TextDisplay("-# A transcript is saved when your ticket closes. Staff may review it for moderation and support quality."))
         self.add_item(card)
@@ -923,11 +930,15 @@ async def refresh_panel(message):
 class LegacyAssistance(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        menu = discord.ui.Select(custom_id=MENU_ID, options=[discord.SelectOption(label=name, value=key)
-                                 for key, (name, _, _) in TEAMS.items()])
+        menu = discord.ui.Select(custom_id=MENU_ID, options=[discord.SelectOption(label=TEAMS[key][0], value=key)
+                                 for key in ("general", "management")])
         async def select(interaction):
             key = interaction.data["values"][0]
             if interaction.guild_id == GUILD and key in TEAMS:
+                if key == "ownership":
+                    await interaction.response.send_message(
+                        "Board of Directors support is available through ticket escalation.", ephemeral=True)
+                    return
                 await interaction.response.send_modal(Request(key))
                 await refresh_panel(interaction.message)
         menu.callback = select
@@ -1025,6 +1036,10 @@ class SupportDetection(discord.ui.LayoutView):
 
 
 async def open_ticket(interaction, key, request):
+    if key == "ownership":
+        await interaction.followup.send("Board of Directors support is available through ticket escalation.",
+                                        ephemeral=True, allowed_mentions=NO_PINGS)
+        return
     guild = interaction.guild
     name, role_id, _ = TEAMS[key]
     marker = f"wsrp-ticket/{interaction.user.id}/{key}"
@@ -1235,7 +1250,33 @@ async def save_card(message, opener, key, profile, request, claimant):
                        allowed_mentions=NO_PINGS)
 
 
+async def migrate_ticket_access(channel):
+    state = ticket_state(channel)
+    if not state or state[1] not in ("management", "ownership"):
+        return False
+    key = state[1]
+    role = channel.guild.get_role(TEAMS[key][1])
+    if role is None:
+        raise ValueError(f"Ticket support role {TEAMS[key][1]} is missing")
+    overwrites = channel.overwrites
+    changed = False
+    for target in list(overwrites):
+        if target.id in LEGACY_TICKET_ROLES:
+            del overwrites[target]
+            changed = True
+    existing = overwrites.get(role)
+    if existing is None or any(getattr(existing, permission) is not True
+                               for permission in ("view_channel", "send_messages", "read_message_history", "attach_files")):
+        overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True,
+                                                       read_message_history=True, attach_files=True)
+        changed = True
+    if changed:
+        await channel.edit(overwrites=overwrites, reason="Update ticket support team access")
+    return changed
+
+
 async def upgrade_ticket(channel, bot_id, refresh_availability=False):
+    access_changed = await migrate_ticket_access(channel)
     # The opening card is normally the first message. Earlier conversations retain their original request.
     async for message in channel.history(limit=12, oldest_first=True):
         if message.author.id != bot_id:
@@ -1254,10 +1295,10 @@ async def upgrade_ticket(channel, bot_id, refresh_availability=False):
                 None,
             )
             status_changed = refresh_availability and status_text != online_staff_summary(channel.guild, TEAMS[key][1])
-            if status_changed or not card[4] or card[3] != "## " + TEAMS[key][0] or not any(
+            if access_changed or status_changed or not card[4] or card[3] != "## " + TEAMS[key][0] or not any(
                 f.filename == "wsrp-" + BANNER.split("/")[-2] + ".png" for f in message.attachments
             ):
-                await save_card(message, opener, key, card[0], card[1], card[2])
+                await save_card(message, opener, key, card[0], card[1], None if access_changed else card[2])
                 logging.getLogger("discord.client").info("Updated open WSRP ticket %s", channel.id)
             break
 
@@ -1295,7 +1336,7 @@ async def manage_ticket(interaction, action):
         if role is None:
             return await interaction.followup.send("The destination team role is missing.", ephemeral=True)
         overwrites = channel.overwrites
-        team_roles = {value[1] for value in TEAMS.values()}
+        team_roles = LEGACY_TICKET_ROLES | {value[1] for value in TEAMS.values()}
         for target in list(overwrites):
             if target.id in team_roles:
                 del overwrites[target]
@@ -1488,7 +1529,7 @@ class WSRP(discord.Client):
                 if ticket_state(channel):
                     try:
                         await upgrade_ticket(channel, self.user.id)
-                    except discord.HTTPException:
+                    except (discord.HTTPException, ValueError):
                         log.exception("Could not update ticket controls for %s", channel.id)
                     continue
                 if (channel.id != 1579408792754323456 and not any(word in channel.name.lower() for word in ("assist", "support"))) or (channel.topic or "").startswith("wsrp-ticket/"):
@@ -1640,6 +1681,9 @@ class WSRP(discord.Client):
         session_controls.add_item(SessionAlerts())
         self.add_view(session_controls)
         self.add_view(Assistance())
+        legacy_ownership = discord.ui.View(timeout=None)
+        legacy_ownership.add_item(SupportButton("ownership"))
+        self.add_view(legacy_ownership)
         self.add_view(LegacyAssistance())
         self.add_view(VerificationPanel())
         self.add_view(Dashboard())
@@ -1704,7 +1748,7 @@ class WSRP(discord.Client):
     async def process_command(self, message):
         command = message.content.strip().lower()
         if command and command.split(None, 1)[0] == "$giveaway":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             try:
                 seconds, count, prize = giveaways.parse_command(message.content)
@@ -1717,7 +1761,7 @@ class WSRP(discord.Client):
             return
         if command == "$avora":
             if message.guild.id == GUILD:
-                if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                if not is_staff(message.author, STAFF_COMMAND_ROLES):
                     return
             else:
                 permissions = message.author.guild_permissions
@@ -1731,7 +1775,7 @@ class WSRP(discord.Client):
                 log.exception("Could not send Avora panel in channel %s", message.channel.id)
             return
         if command == "$poll":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             if self.poll_manager.storage_error:
                 await message.channel.send("Polls are temporarily unavailable. Please ask an administrator to check the bot.", delete_after=30, allowed_mentions=NO_PINGS)
@@ -1746,7 +1790,7 @@ class WSRP(discord.Client):
                 log.exception("Could not open poll form in channel %s", message.channel.id)
             return
         if command == "$career":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             try:
                 await message.channel.send(view=career.CareerPanel(), allowed_mentions=NO_PINGS)
@@ -1754,7 +1798,7 @@ class WSRP(discord.Client):
                 log.exception("Could not send career panel in channel %s", message.channel.id)
             return
         if command == "$whitelisted":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             try:
                 await message.delete()
@@ -1766,7 +1810,7 @@ class WSRP(discord.Client):
                 log.exception("Could not send whitelisted panel in channel %s", message.channel.id)
             return
         if command == "$boutique":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             try:
                 await message.delete()
@@ -1778,7 +1822,7 @@ class WSRP(discord.Client):
                 log.exception("Could not send boutique panel in channel %s", message.channel.id)
             return
         if command == "$department":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             try:
                 await message.delete()
@@ -1790,7 +1834,7 @@ class WSRP(discord.Client):
                 log.exception("Could not send departments panel in channel %s", message.channel.id)
             return
         if command == "$dashboard":
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             try:
                 await message.delete()
@@ -1817,7 +1861,7 @@ class WSRP(discord.Client):
             await global_moderation.handle(message, self)
             return
         if command and command.split(None, 1)[0] in moderation.COMMANDS:
-            await moderation.handle(message, is_staff(message.author, {team[1] for team in TEAMS.values()}))
+            await moderation.handle(message, is_staff(message.author, STAFF_COMMAND_ROLES))
             return
         if command in ("$verify", "$verify lock"):
             await verification_command(message)
@@ -1825,7 +1869,7 @@ class WSRP(discord.Client):
         if command == "$svv":
             command = "$ssv"
         if command in SESSION_ART:
-            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return
             if command in ("$ssu", "$ssd"):
                 try:
@@ -1854,7 +1898,7 @@ class WSRP(discord.Client):
                 pass
             return
         if command == "$sessioninfo":
-            if is_staff(message.author, {team[1] for team in TEAMS.values()}):
+            if is_staff(message.author, STAFF_COMMAND_ROLES):
                 try:
                     await message.delete()
                 except discord.HTTPException:
@@ -1866,7 +1910,7 @@ class WSRP(discord.Client):
             return
         if command != "$assistance":
             return
-        if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+        if not is_staff(message.author, STAFF_COMMAND_ROLES):
             return
         try:
             await message.delete()

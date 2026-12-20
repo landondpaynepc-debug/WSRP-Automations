@@ -138,6 +138,7 @@ class GiveawayTests(unittest.IsolatedAsyncioTestCase):
                      "moderation": SimpleNamespace(COMMANDS={}),
                      "global_moderation": SimpleNamespace(GLOBAL_COMMANDS={}), "SESSION_ART": {},
                      "TEAMS": {"general": ("general", 3, "")},
+                     "STAFF_COMMAND_ROLES": {3},
                      "is_staff": lambda author, roles: author.staff, "giveaways": giveaways,
                      "NO_PINGS": discord.AllowedMentions.none()}
         exec(compile(ast.Module(body=methods, type_ignores=[]), "bot.py", "exec"), namespace)
