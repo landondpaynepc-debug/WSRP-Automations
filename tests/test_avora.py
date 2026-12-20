@@ -15,6 +15,7 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
                  and node.name in ('unwhitelisted_rules', 'whitelisted_panel', 'AvoraPanel')]
         self.ns = {'discord': discord, 'GUILD': 1, 'NO_PINGS': discord.AllowedMentions.none(),
                    'AVORA_DEPARTMENT_GUILDS': {10, 11, 12, 13, 14},
+                   'CMPD_GUILD': 12, 'CMPD_AVORA_BANNER': 'https://example.com/cmpd.png',
                    'WHITELISTED_BANNER': 'https://example.com/rules.webp',
                    'AVORA_BANNER': 'https://example.com/avora.webp',
                    'AVORA_URL': 'https://avorabot.online/panel/76dd6f88-57c1-4162-8656-da75b409f13f'}
@@ -45,6 +46,14 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(buttons[1].label, 'Department Website')
         self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#department')
 
+    async def test_cmpd_has_its_own_banner(self):
+        for guild_id, expected in ((12, self.ns['CMPD_AVORA_BANNER']), (1, self.ns['AVORA_BANNER']),
+                                   (10, self.ns['AVORA_BANNER'])):
+            with self.subTest(guild_id=guild_id):
+                panel = self.ns['AvoraPanel'](guild_id)
+                gallery = next(item for item in panel.walk_children() if isinstance(item, discord.ui.MediaGallery))
+                self.assertEqual(str(gallery.items[0].media.url), expected)
+
     async def test_existing_panel_is_refreshed_without_regulations_button(self):
         from discord.components import _component_factory
         old = self.ns['AvoraPanel']()
@@ -57,13 +66,28 @@ class AvoraTests(unittest.IsolatedAsyncioTestCase):
             yield post
         channel = SimpleNamespace(topic='', permissions_for=lambda _: SimpleNamespace(view_channel=True, read_message_history=True),
                                   history=history)
-        guild = SimpleNamespace(text_channels=[channel], me=SimpleNamespace(id=7))
+        guild = SimpleNamespace(id=1, text_channels=[channel], me=SimpleNamespace(id=7))
         await self.ns['refresh_legacy_community_panels'](guild)
         updated = post.edit.await_args.kwargs['view']
         buttons = [item for item in updated.walk_children() if isinstance(item, discord.ui.Button)]
         self.assertEqual(len(buttons), 2)
         self.assertEqual(buttons[0].url, self.ns['AVORA_URL'])
         self.assertEqual(buttons[1].url, 'https://avorabot.online/carolina#department')
+
+    async def test_existing_cmpd_panel_gets_cmpd_banner(self):
+        from discord.components import _component_factory
+        old = self.ns['AvoraPanel']()
+        post = SimpleNamespace(author=SimpleNamespace(id=7),
+                               components=[_component_factory(part) for part in old.to_components()], edit=AsyncMock())
+        async def history(**kwargs):
+            yield post
+        channel = SimpleNamespace(topic='', permissions_for=lambda _: SimpleNamespace(view_channel=True, read_message_history=True),
+                                  history=history)
+        guild = SimpleNamespace(id=12, text_channels=[channel], me=SimpleNamespace(id=7))
+        await self.ns['refresh_legacy_community_panels'](guild)
+        view = post.edit.await_args.kwargs['view']
+        gallery = next(item for item in view.walk_children() if isinstance(item, discord.ui.MediaGallery))
+        self.assertEqual(str(gallery.items[0].media.url), self.ns['CMPD_AVORA_BANNER'])
 
     async def test_avora_command_is_recognized_and_staff_can_post(self):
         channel = SimpleNamespace(id=5, send=AsyncMock())

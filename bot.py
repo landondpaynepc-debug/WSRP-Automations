@@ -699,6 +699,8 @@ def whitelisted_panel():
 
 AVORA_URL = "https://avorabot.online/panel/76dd6f88-57c1-4162-8656-da75b409f13f"
 AVORA_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-avora.webp"
+CMPD_GUILD = 1582210213019131966
+CMPD_AVORA_BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/cmpd-avora.png"
 AVORA_DEPARTMENT_GUILDS = {
     1582198931205390358,  # North Carolina Highway Patrol
     1582206046770958488,  # Mecklenburg County Sheriff's Office
@@ -709,10 +711,11 @@ AVORA_DEPARTMENT_GUILDS = {
 
 
 class AvoraPanel(discord.ui.LayoutView):
-    def __init__(self):
+    def __init__(self, guild_id=None):
         super().__init__(timeout=None)
+        banner = CMPD_AVORA_BANNER if guild_id == CMPD_GUILD else AVORA_BANNER
         self.add_item(discord.ui.Container(
-            discord.ui.MediaGallery(discord.MediaGalleryItem(AVORA_BANNER, description="Carolina Roleplay Avora")),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(banner, description="Carolina Roleplay Avora")),
             discord.ui.Separator(),
             discord.ui.TextDisplay(
                 "> Avora is the CAD system for Carolina Roleplay. Use it to coordinate "
@@ -737,8 +740,10 @@ async def refresh_legacy_community_panels(guild):
         "-# Wisconsin State Roleplay | Boutique": boutique_panel,
         "-# Wisconsin State Roleplay | Whitelisted Regulations": whitelisted_panel,
         "-# Carolina Roleplay | Whitelisted Regulations": whitelisted_panel,
-        "-# Carolina Roleplay | Avora": AvoraPanel,
+        "-# Carolina Roleplay | Avora": lambda: AvoraPanel(guild.id),
     }
+    if guild.id == CMPD_GUILD:
+        panel_footers = {"-# Carolina Roleplay | Avora": lambda: AvoraPanel(guild.id)}
     for channel in guild.text_channels:
         if (channel.topic or "").startswith("wsrp-ticket/"):
             continue
@@ -1444,6 +1449,11 @@ class WSRP(discord.Client):
 
     async def on_ready(self):
         guild = self.get_guild(GUILD)
+        if not getattr(self, "cmpd_avora_checked", False):
+            cmpd = self.get_guild(CMPD_GUILD)
+            if cmpd:
+                self.cmpd_avora_checked = True
+                asyncio.create_task(refresh_legacy_community_panels(cmpd))
         if guild is None:
             log.warning("Discord connected, but the bot cannot see WSRP guild %s", GUILD)
         else:
@@ -1716,7 +1726,7 @@ class WSRP(discord.Client):
                 ):
                     return
             try:
-                await message.channel.send(view=AvoraPanel(), allowed_mentions=NO_PINGS)
+                await message.channel.send(view=AvoraPanel(message.guild.id), allowed_mentions=NO_PINGS)
             except (discord.HTTPException, ValueError):
                 log.exception("Could not send Avora panel in channel %s", message.channel.id)
             return
