@@ -42,10 +42,16 @@ class GiveawayTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.create(channel, 4, 600, 1, "10k Robux")
         giveaway_id, item = next(iter(self.manager.items.items()))
         view = channel.send.await_args.kwargs["view"]
+        mentions = channel.send.await_args.kwargs["allowed_mentions"].to_dict()
+        self.assertEqual(mentions["roles"], [giveaways.GIVEAWAY_ROLE])
+        self.assertEqual(mentions["parse"], [])
         container = view.children[0]
         self.assertIsInstance(container, discord.ui.Container)
         self.assertIsNone(container.accent_colour)
         self.assertIsInstance(container.children[0], discord.ui.MediaGallery)
+        text = " ".join(child.content for child in view.walk_children()
+                        if isinstance(child, discord.ui.TextDisplay))
+        self.assertIn(f"<@&{giveaways.GIVEAWAY_ROLE}>", text)
         buttons = [child for child in view.walk_children() if isinstance(child, discord.ui.Button)]
         self.assertEqual([(button.label, button.disabled) for button in buttons],
                          [("Enter", False), ("0 Entries", True)])

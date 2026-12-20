@@ -14,6 +14,7 @@ from polls import duration_seconds
 
 STATE_PATH = Path(os.getenv("GIVEAWAY_STATE_FILE", "/var/data/carolina-giveaways.json"))
 BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-giveaways.png"
+GIVEAWAY_ROLE = 1584008057711755444
 NO_PINGS = discord.AllowedMentions.none()
 log = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def giveaway_text(item):
         winners = item.get("winners", [])
         description += "\n\n**Result:** " + (", ".join(f"<@{user_id}>" for user_id in winners)
                                                    if winners else "No valid entries.")
-    return f"## {discord.utils.escape_markdown(item['prize'])}\n\n{description}"
+    return f"## {discord.utils.escape_markdown(item['prize'])}\n<@&{GIVEAWAY_ROLE}>\n\n{description}"
 
 
 class EnterButton(discord.ui.Button):
@@ -159,8 +160,11 @@ class GiveawayManager:
                 self.items.pop(giveaway_id, None)
                 raise
             try:
-                post = await channel.send(view=GiveawayView(self, giveaway_id, item),
-                                          allowed_mentions=NO_PINGS)
+                post = await channel.send(
+                    view=GiveawayView(self, giveaway_id, item),
+                    allowed_mentions=discord.AllowedMentions(everyone=False, users=False,
+                                                             roles=[discord.Object(id=GIVEAWAY_ROLE)]),
+                )
             except (discord.HTTPException, ValueError):
                 self.items.pop(giveaway_id, None)
                 self.save()
