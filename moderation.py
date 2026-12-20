@@ -15,6 +15,12 @@ ACTIONS = {
     "$purge": ("manage_messages", "count", "Clear up to 100 recent messages. Pinned messages and interactive panels are preserved."),
 }
 COMMANDS = set(ACTIONS) | {"$cmds", "$commands", "$say"}
+BAN_COMMANDS = {"$ban", "$unban"}
+BAN_ROLES = {1584120232845254666, 1579407244787982388, 1579407241818415246}
+
+
+def can_use_ban_commands(member):
+    return any(role.id in BAN_ROLES for role in member.roles)
 
 
 class UsageError(Exception):
@@ -57,7 +63,7 @@ def help_panel(message):
         "**$giveaway <duration> <winners> <prize>**\nStart a giveaway. Example: `$giveaway 7d 1 10k Robux`.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
-        if permissions(message, message.author, permission):
+        if (name not in BAN_COMMANDS or can_use_ban_commands(message.author)) and permissions(message, message.author, permission):
             sections.append(f"**{name}** · `{syntax}`\n{description}")
     if message.author.guild_permissions.administrator or (message.author.guild_permissions.ban_members and any(role.id in {1579407244787982388, 1579407241818415246} for role in message.author.roles)):
         sections.append("**$globalban** · `@user-or-user-id <reason>`\nBan across Carolina Roleplay and its department servers.")
@@ -125,7 +131,7 @@ async def handle(message, staff):
         await message.delete()
     except (discord.NotFound, discord.Forbidden):
         pass
-    if not staff:
+    if not staff and not (name in BAN_COMMANDS and can_use_ban_commands(message.author)):
         return
     if name in ("$cmds", "$commands"):
         await message.channel.send(view=help_panel(message), allowed_mentions=discord.AllowedMentions.none())
@@ -145,6 +151,8 @@ async def handle(message, staff):
         return
     permission = ACTIONS[name][0]
     try:
+        if name in BAN_COMMANDS and not can_use_ban_commands(message.author):
+            raise UsageError("Only the designated Board of Directors, Management, or Ownership roles can use this command.")
         if not permissions(message, message.author, permission):
             raise UsageError(f"You need the **{permission.replace('_', ' ').title()}** permission.")
         if not permissions(message, message.guild.me, permission):
@@ -159,3 +167,4 @@ async def handle(message, staff):
     except discord.HTTPException:
         result = "Discord could not confirm this action. Check the channel or audit log before retrying."
     await message.channel.send(result, allowed_mentions=discord.AllowedMentions.none(), delete_after=15)
+
