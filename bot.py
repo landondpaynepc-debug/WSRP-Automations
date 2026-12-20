@@ -25,9 +25,11 @@ import polls
 import membercount
 import staff_commands
 import voice_session_lock
+import voice_overflow
 import global_moderation
 import giveaways
 import staff_info
+import session_votes
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -187,10 +189,18 @@ class CastSessionVote(discord.ui.Button):
                     result = "This session vote is closed."
                 else:
                     voters.append(token)
-                    # Rebuild with live callbacks so voting remains available after each edit.
-                    await deliver_panel(post, view=announcement_view("$ssv", voters), allowed_mentions=NO_PINGS)
+                    session_votes.add(post.id, interaction.user.id)
+                    try:
+                        # Rebuild with live callbacks so voting remains available after each edit.
+                        await deliver_panel(post, view=announcement_view("$ssv", voters), allowed_mentions=NO_PINGS)
+                    except (discord.HTTPException, ValueError):
+                        try:
+                            session_votes.remove(post.id, interaction.user.id)
+                        except (OSError, ValueError):
+                            log.exception("Could not roll back session vote for %s", interaction.user.id)
+                        raise
                     result = f"Your vote is in. {len(voters)}/{VOTE_GOAL} members plan to join."
-        except (discord.HTTPException, StopIteration):
+        except (discord.HTTPException, StopIteration, OSError, ValueError):
             result = "I couldn't update that vote. Please try again."
         await interaction.followup.send(result, ephemeral=True)
 
@@ -331,13 +341,31 @@ async def change_session(message, command):
                 poll, tokens = found, marks
         ids = []
         if command == "$ssu" and tokens:
-            if not message.guild.chunked:
-                await message.guild.chunk(cache=True)
-            ids = [m.id for m in message.guild.members if vote_token(poll.id, m.id) in tokens]
+            try:
+                saved_ids = session_votes.voters(poll.id)
+            except (OSError, ValueError, TypeError):
+                log.exception("Could not read saved session voters")
+                saved_ids = []
+            ids = list(dict.fromkeys(member_id for member_id in saved_ids
+                                     if isinstance(member_id, int) and vote_token(poll.id, member_id) in tokens))
+            remaining = set(tokens) - {vote_token(poll.id, member_id) for member_id in ids}
+            if remaining:
+                try:
+                    if not message.guild.chunked:
+                        await message.guild.chunk(cache=True)
+                    ids.extend(member.id for member in message.guild.members
+                               if vote_token(poll.id, member.id) in remaining and member.id not in ids)
+                except (discord.HTTPException, discord.ClientException, asyncio.TimeoutError):
+                    log.exception("Could not recover legacy session voters")
         allowed = discord.AllowedMentions(everyone=True, replied_user=False, users=[discord.Object(id=i) for i in ids],
                                           roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
         await deliver_panel(channel, view=announcement_view(command, member_ids=ids),
                            nonce=message.id, allowed_mentions=allowed if command == "$ssu" else NO_PINGS)
+        if command == "$ssu" and poll:
+            try:
+                session_votes.clear(poll.id)
+            except (OSError, ValueError, TypeError):
+                log.exception("Could not clear saved session voters")
         warning = None
         try:
             if command == "$ssd":
@@ -1509,6 +1537,9 @@ class WSRP(discord.Client):
 
     async def on_ready(self):
         guild = self.get_guild(GUILD)
+        if guild and not getattr(self, "voice_overflow_checked", False):
+            self.voice_overflow_checked = True
+            asyncio.create_task(self.voice_overflow.reconcile(guild))
         if not getattr(self, "cmpd_avora_checked", False):
             cmpd = self.get_guild(CMPD_GUILD)
             if cmpd:
@@ -1692,6 +1723,8 @@ class WSRP(discord.Client):
         self.poll_manager.start()
         self.giveaway_manager = giveaways.GiveawayManager(self)
         self.giveaway_manager.start()
+        self.voice_overflow = voice_overflow.OverflowManager()
+        self.voice_overflow.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
@@ -1960,6 +1993,10 @@ class WSRP(discord.Client):
     async def on_voice_state_update(self, member, before, after):
         if member.guild.id != GUILD or member.bot:
             return
+        try:
+            await self.voice_overflow.handle(member.guild, before.channel, after.channel)
+        except (discord.HTTPException, OSError, ValueError):
+            log.exception("Could not update numbered overflow voice channels")
         before_channel_id = before.channel.id if before.channel else None
         after_channel_id = after.channel.id if after.channel else None
         if after_channel_id != FACULTY_TEAM_CHANNEL or before_channel_id == FACULTY_TEAM_CHANNEL:
