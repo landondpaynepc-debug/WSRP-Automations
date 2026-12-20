@@ -54,6 +54,7 @@ def help_panel(message):
         "**$boutique**\nPost the Carolina Roleplay boutique panel and its coming-soon notice.",
         "**$whitelisted**\nPost the unwhitelisted personnel regulations panel.",
         "**$avora**\nPost the Avora CAD panel and link.",
+        "**$giveaway <duration> <winners> <prize>**\nStart a giveaway. Example: `$giveaway 7d 1 10k Robux`.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if permissions(message, message.author, permission):

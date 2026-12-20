@@ -26,6 +26,7 @@ import membercount
 import staff_commands
 import voice_session_lock
 import global_moderation
+import giveaways
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -1601,6 +1602,8 @@ class WSRP(discord.Client):
     async def close(self):
         if getattr(self, "poll_manager", None):
             await self.poll_manager.stop()
+        if getattr(self, "giveaway_manager", None):
+            await self.giveaway_manager.stop()
         if getattr(self, "livery_task", None):
             self.livery_task.cancel()
         if getattr(self, "staff_refresh_task", None):
@@ -1617,6 +1620,8 @@ class WSRP(discord.Client):
         await staff_commands.register(self, self.command_tree)
         self.poll_manager = polls.PollManager(self)
         self.poll_manager.start()
+        self.giveaway_manager = giveaways.GiveawayManager(self)
+        self.giveaway_manager.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
@@ -1672,7 +1677,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway"}
         )
         if not recognized:
             return
@@ -1688,6 +1693,18 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
+        if command and command.split(None, 1)[0] == "$giveaway":
+            if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
+                return
+            try:
+                seconds, count, prize = giveaways.parse_command(message.content)
+                await self.giveaway_manager.create(message.channel, message.author.id, seconds, count, prize)
+            except ValueError as exc:
+                await message.channel.send(str(exc), delete_after=30, allowed_mentions=NO_PINGS)
+            except (OSError, discord.HTTPException):
+                log.exception("Could not publish giveaway in channel %s", message.channel.id)
+                await message.channel.send("I couldn't create the giveaway. Check my permissions and storage.", delete_after=30, allowed_mentions=NO_PINGS)
+            return
         if command == "$avora":
             if message.guild.id == GUILD:
                 if not is_staff(message.author, {team[1] for team in TEAMS.values()}):
