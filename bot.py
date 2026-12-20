@@ -1435,6 +1435,24 @@ class TicketControls(discord.ui.View):
         await interaction.response.send_message("Save the conversation and delete this ticket channel?", view=view, ephemeral=True)
 
 
+STAFF_SLASH_ROLES = {1583264037368635492, 1583264042871427113, 1583264042707853473, 1583264047816507462}
+
+
+class StaffCommandTree(discord.app_commands.CommandTree):
+    async def interaction_check(self, interaction):
+        if (interaction.guild_id != onboarding.STAFF_GUILD
+                or (interaction.data or {}).get("type", 1) != 1):
+            return True
+        if any(role.id in STAFF_SLASH_ROLES for role in getattr(interaction.user, "roles", ())):
+            return True
+        if interaction.type == discord.InteractionType.autocomplete:
+            await interaction.response.autocomplete([])
+        else:
+            await interaction.response.send_message(
+                "Only the designated staff roles can use slash commands in this server.", ephemeral=True)
+        return False
+
+
 class WSRP(discord.Client):
     health_runner = None
     checked_assistance = False
@@ -1667,7 +1685,7 @@ class WSRP(discord.Client):
         await super().close()
 
     async def setup_hook(self):
-        self.command_tree = discord.app_commands.CommandTree(self)
+        self.command_tree = StaffCommandTree(self)
         await membercount.register_global(self, self.command_tree, GUILD)
         await staff_commands.register(self, self.command_tree)
         self.poll_manager = polls.PollManager(self)
