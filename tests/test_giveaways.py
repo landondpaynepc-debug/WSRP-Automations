@@ -41,8 +41,19 @@ class GiveawayTests(unittest.IsolatedAsyncioTestCase):
         channel = SimpleNamespace(id=2, guild=SimpleNamespace(id=1), send=AsyncMock(return_value=post))
         await self.manager.create(channel, 4, 600, 1, "10k Robux")
         giveaway_id, item = next(iter(self.manager.items.items()))
+        view = channel.send.await_args.kwargs["view"]
+        container = view.children[0]
+        self.assertIsInstance(container, discord.ui.Container)
+        self.assertIsNone(container.accent_colour)
+        self.assertIsInstance(container.children[0], discord.ui.MediaGallery)
+        buttons = [child for child in view.walk_children() if isinstance(child, discord.ui.Button)]
+        self.assertEqual([(button.label, button.disabled) for button in buttons],
+                         [("Enter", False), ("0 Entries", True)])
         first = self.interaction(post)
         await self.manager.enter(first, giveaway_id)
+        updated = post.edit.await_args.kwargs["view"]
+        buttons = [child for child in updated.walk_children() if isinstance(child, discord.ui.Button)]
+        self.assertEqual(buttons[1].label, "1 Entry")
         duplicate = self.interaction(post)
         await self.manager.enter(duplicate, giveaway_id)
         self.assertEqual(item["entries"], [123])
@@ -69,8 +80,11 @@ class GiveawayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(item["winners"]), {123, 456})
         self.assertTrue(item["display_closed"])
         kwargs = post.edit.await_args.kwargs
-        self.assertTrue(kwargs["view"].children[0].disabled)
-        self.assertIn("<@123>", kwargs["content"])
+        buttons = [child for child in kwargs["view"].walk_children() if isinstance(child, discord.ui.Button)]
+        self.assertTrue(all(button.disabled for button in buttons))
+        text = " ".join(child.content for child in kwargs["view"].walk_children()
+                        if isinstance(child, discord.ui.TextDisplay))
+        self.assertIn("<@123>", text)
 
     async def test_no_entries_and_late_entries(self):
         post = SimpleNamespace(id=3, edit=AsyncMock())
@@ -85,7 +99,28 @@ class GiveawayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ended", late.followup.send.await_args.args[0])
         await self.manager.expire(giveaway_id)
         self.assertEqual(item["winners"], [])
-        self.assertIn("without any entries", post.edit.await_args.kwargs["content"])
+        text = " ".join(child.content for child in post.edit.await_args.kwargs["view"].walk_children()
+                        if isinstance(child, discord.ui.TextDisplay))
+        self.assertIn("No valid entries", text)
+
+    async def test_refresh_converts_legacy_and_preserves_current_panels(self):
+        post = SimpleNamespace(id=3, edit=AsyncMock(), flags=SimpleNamespace(components_v2=False))
+        channel = SimpleNamespace(id=2, guild=SimpleNamespace(id=1), send=AsyncMock(return_value=post),
+                                  fetch_message=AsyncMock(return_value=post))
+        self.client.get_channel = lambda channel_id: channel
+        await self.manager.create(channel, 4, 600, 1, "Prize")
+        giveaway_id, item = next(iter(self.manager.items.items()))
+        await self.manager.refresh(giveaway_id)
+        legacy = post.edit.await_args.kwargs
+        self.assertIsNone(legacy["embed"])
+        self.assertIsNone(legacy["content"])
+        self.assertIsInstance(legacy["view"], discord.ui.LayoutView)
+        post.flags.components_v2 = True
+        await self.manager.refresh(giveaway_id)
+        current = post.edit.await_args.kwargs
+        self.assertNotIn("embed", current)
+        self.assertNotIn("content", current)
+        self.assertTrue(current["view"].is_persistent())
 
     async def test_routing_and_staff_restriction(self):
         tree = ast.parse(Path("bot.py").read_text(encoding="utf-8"))

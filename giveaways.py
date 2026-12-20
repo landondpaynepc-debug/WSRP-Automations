@@ -31,7 +31,7 @@ def parse_command(content):
     return seconds, int(parts[2]), prize
 
 
-def giveaway_embed(item):
+def giveaway_text(item):
     ended = item.get("closed", False)
     end = int(item["ends_at"])
     description = (
@@ -44,10 +44,7 @@ def giveaway_embed(item):
         winners = item.get("winners", [])
         description += "\n\n**Result:** " + (", ".join(f"<@{user_id}>" for user_id in winners)
                                                    if winners else "No valid entries.")
-    embed = discord.Embed(title=item["prize"], description=description, color=0x246BCE)
-    embed.set_image(url=BANNER)
-    embed.set_footer(text="Carolina Roleplay | Giveaway")
-    return embed
+    return f"## {discord.utils.escape_markdown(item['prize'])}\n\n{description}"
 
 
 class EnterButton(discord.ui.Button):
@@ -60,10 +57,30 @@ class EnterButton(discord.ui.Button):
         await self.manager.enter(interaction, self.giveaway_id)
 
 
-class GiveawayView(discord.ui.View):
-    def __init__(self, manager, giveaway_id, *, disabled=False):
+class GiveawayView(discord.ui.LayoutView):
+    def __init__(self, manager, giveaway_id, item, *, disabled=False):
         super().__init__(timeout=None)
-        self.add_item(EnterButton(manager, giveaway_id, disabled=disabled))
+        count = len(item["entries"])
+        self.add_item(discord.ui.Container(
+            discord.ui.MediaGallery(discord.MediaGalleryItem(BANNER, description="Carolina Roleplay Giveaways")),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay(giveaway_text(item)),
+            discord.ui.Separator(),
+            discord.ui.ActionRow(
+                EnterButton(manager, giveaway_id, disabled=disabled),
+                discord.ui.Button(label=f"{count} {'Entry' if count == 1 else 'Entries'}",
+                                  style=discord.ButtonStyle.secondary, disabled=True),
+            ),
+            discord.ui.TextDisplay("-# Carolina Roleplay | Giveaway"),
+        ))
+
+
+async def update_post(post, manager, giveaway_id, item):
+    kwargs = {"view": GiveawayView(manager, giveaway_id, item, disabled=item.get("closed", False)),
+              "allowed_mentions": NO_PINGS}
+    if not getattr(getattr(post, "flags", None), "components_v2", False):
+        kwargs.update(content=None, embed=None, attachments=[])
+    await post.edit(**kwargs)
 
 
 class GiveawayManager:
@@ -93,16 +110,35 @@ class GiveawayManager:
                 self.items = data["giveaways"]
             for giveaway_id, item in self.items.items():
                 if not item.get("display_closed"):
-                    self.client.add_view(GiveawayView(self, giveaway_id))
+                    self.client.add_view(GiveawayView(self, giveaway_id, item))
                     self.schedule(giveaway_id)
+                    self.track(self.refresh(giveaway_id))
         except (OSError, ValueError, TypeError, KeyError):
             self.storage_error = "Giveaway storage could not be loaded"
             log.exception("Could not load saved giveaways")
 
     def schedule(self, giveaway_id):
-        task = asyncio.create_task(self.expire(giveaway_id))
+        self.track(self.expire(giveaway_id))
+
+    def track(self, coroutine):
+        task = asyncio.create_task(coroutine)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+
+    async def refresh(self, giveaway_id):
+        await self.client.wait_until_ready()
+        async with self.lock:
+            item = self.items.get(giveaway_id)
+            if not item or item.get("display_closed") or not item.get("message_id"):
+                return
+            try:
+                channel = self.client.get_channel(item["channel_id"])
+                if channel is None:
+                    channel = await self.client.fetch_channel(item["channel_id"])
+                post = await channel.fetch_message(item["message_id"])
+                await update_post(post, self, giveaway_id, item)
+            except discord.HTTPException:
+                log.exception("Could not refresh giveaway %s", giveaway_id)
 
     async def stop(self):
         for task in self.tasks:
@@ -123,7 +159,7 @@ class GiveawayManager:
                 self.items.pop(giveaway_id, None)
                 raise
             try:
-                post = await channel.send(embed=giveaway_embed(item), view=GiveawayView(self, giveaway_id),
+                post = await channel.send(view=GiveawayView(self, giveaway_id, item),
                                           allowed_mentions=NO_PINGS)
             except (discord.HTTPException, ValueError):
                 self.items.pop(giveaway_id, None)
@@ -162,8 +198,7 @@ class GiveawayManager:
                 await interaction.followup.send("I couldn't save your entry. Please try again.", ephemeral=True)
                 return
             try:
-                await interaction.message.edit(embed=giveaway_embed(item), view=GiveawayView(self, giveaway_id),
-                                               allowed_mentions=NO_PINGS)
+                await update_post(interaction.message, self, giveaway_id, item)
             except discord.HTTPException:
                 log.exception("Giveaway %s entry display could not be updated", giveaway_id)
         await interaction.followup.send("You're entered! 🎉", ephemeral=True)
@@ -208,14 +243,7 @@ class GiveawayManager:
                             log.warning("Could not locate giveaway %s; retrying", giveaway_id)
                         else:
                             post = await channel.fetch_message(item["message_id"])
-                            winners = item.get("winners", [])
-                            content = ("🎉 Congratulations " + ", ".join(f"<@{user_id}>" for user_id in winners)
-                                       + "! You won **" + discord.utils.escape_markdown(item["prize"]) + "**!"
-                                       if winners else "This giveaway ended without any entries.")
-                            mentions = discord.AllowedMentions(everyone=False, roles=False,
-                                users=[discord.Object(id=user_id) for user_id in winners])
-                            await post.edit(content=content, embed=giveaway_embed(item),
-                                            view=GiveawayView(self, giveaway_id, disabled=True), allowed_mentions=mentions)
+                            await update_post(post, self, giveaway_id, item)
                             item["display_closed"] = True
                             try:
                                 self.save()
