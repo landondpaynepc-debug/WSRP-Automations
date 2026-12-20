@@ -58,13 +58,13 @@ class OverflowManager:
             os.fsync(stream.fileno())
         os.replace(temp, STATE_PATH)
 
-    async def remove_empty(self, guild, channel):
+    async def remove_empty(self, guild, channel, *, allow_unused=False):
         key = str(channel.id)
         record = self.channels.get(key)
-        if not record or not record.get("used") or channel.members:
+        if not record or (not allow_unused and not record.get("used")) or channel.members:
             return
         # Fetch the channel again to avoid deleting a full channel because of a stale object.
-        current = guild.get_channel(channel.id)
+        current = guild.get_channel(channel.id) or self.created.get(channel.id)
         if current is None:
             return
         if current.members:
@@ -72,11 +72,15 @@ class OverflowManager:
         async with voice_session_lock.guard:
             if current.members:
                 return
-            await current.delete(reason="Remove empty temporary voice channel")
+            try:
+                await current.delete(reason="Remove empty temporary voice channel")
+            except discord.NotFound:
+                pass
             self.channels.pop(key, None)
             self.created.pop(channel.id, None)
             self.deleted.add(channel.id)
             self.save()
+            log.info("Removed empty overflow voice channel %s", channel.id)
             try:
                 lock_state = voice_session_lock.load_state()
                 if key in lock_state:
@@ -84,6 +88,32 @@ class OverflowManager:
                     voice_session_lock.save_state(lock_state)
             except (OSError, ValueError):
                 log.exception("Could not remove deleted channel from session lock state")
+
+    def group_has_members(self, guild, base_id):
+        base = guild.get_channel(base_id)
+        if base is None:
+            return True
+        prefix = name_prefix(base)
+        candidates = {channel.id: channel for channel in guild.voice_channels if channel.id not in self.deleted}
+        candidates.update({channel_id: channel for channel_id, channel in self.created.items()
+                           if channel_id not in self.deleted})
+        candidates[base.id] = base
+        names = {f"{prefix}{number}".casefold() for number in range(1, MAX_CHANNELS + 1)}
+        return any(channel.category_id == base.category_id and channel.name.casefold() in names and channel.members
+                   for channel in candidates.values())
+
+    async def cleanup_empty_group(self, guild, base_id):
+        if self.group_has_members(guild, base_id):
+            return
+        for raw_id, record in list(self.channels.items()):
+            if record["base"] != base_id or self.group_has_members(guild, base_id):
+                continue
+            channel = guild.get_channel(int(raw_id)) or self.created.get(int(raw_id))
+            if channel is not None and not channel.members:
+                try:
+                    await self.remove_empty(guild, channel, allow_unused=True)
+                except (discord.HTTPException, OSError, ValueError):
+                    log.exception("Could not remove empty overflow voice channel %s", raw_id)
 
     async def create_next(self, guild, base_id):
         base = guild.get_channel(base_id)
@@ -116,6 +146,7 @@ class OverflowManager:
             lock_state = voice_session_lock.load_state()
             clone = await base.clone(name=f"{prefix}{number}", reason="Create numbered overflow voice channel")
             key = str(clone.id)
+            log.info("Created overflow voice channel %s for %s", clone.id, base_id)
             self.created[clone.id] = clone
             self.channels[key] = {"base": base_id, "used": False}
             try:
@@ -144,8 +175,16 @@ class OverflowManager:
         if self.storage_error or getattr(before, "id", None) == getattr(after, "id", None):
             return
         async with self.guard:
+            previous_record = self.channels.get(str(before.id)) if before else None
+            previous_base = (previous_record["base"] if previous_record else before.id
+                             if before and before.id in BASES else None)
+            next_record = self.channels.get(str(after.id)) if after else None
+            next_base = (next_record["base"] if next_record else after.id
+                         if after and after.id in BASES else None)
             if before and str(before.id) in self.channels:
                 await self.remove_empty(guild, before)
+            if previous_base is not None and previous_base != next_base:
+                await self.cleanup_empty_group(guild, previous_base)
             if not after:
                 return
             record = self.channels.get(str(after.id))
@@ -177,4 +216,6 @@ class OverflowManager:
                         await self.remove_empty(guild, channel)
                     except (discord.HTTPException, OSError, ValueError):
                         log.exception("Could not remove empty overflow voice channel %s", raw_id)
+            for base_id in {record["base"] for record in self.channels.values()}:
+                await self.cleanup_empty_group(guild, base_id)
 

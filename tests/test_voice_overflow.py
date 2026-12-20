@@ -84,6 +84,32 @@ class VoiceOverflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(str(second.id), self.manager.channels)
         self.base.delete.assert_not_awaited()
 
+    async def test_unused_copy_is_deleted_when_original_becomes_empty(self):
+        self.base.members = [object()]
+        await self.manager.handle(self.guild, None, self.base)
+        second = self.manager.created[900]
+        self.assertFalse(self.manager.channels[str(second.id)]["used"])
+        self.base.members = []
+        await self.manager.handle(self.guild, self.base, None)
+        second.delete.assert_awaited_once()
+        self.assertNotIn(str(second.id), self.manager.channels)
+        self.base.delete.assert_not_awaited()
+
+    async def test_unused_copy_is_kept_while_group_is_occupied(self):
+        self.base.members = [object()]
+        await self.manager.handle(self.guild, None, self.base)
+        second = self.manager.created[900]
+        await self.manager.handle(self.guild, self.base, None)
+        second.delete.assert_not_awaited()
+
+    async def test_restart_removes_unused_copy_when_original_is_empty(self):
+        await self.manager.handle(self.guild, None, self.base)
+        second = self.manager.created[900]
+        restored = voice_overflow.OverflowManager()
+        restored.start()
+        await restored.reconcile(self.guild)
+        second.delete.assert_awaited_once()
+
     async def test_restart_removes_previously_used_empty_copies(self):
         await self.manager.handle(self.guild, None, self.base)
         second = self.manager.created[900]
