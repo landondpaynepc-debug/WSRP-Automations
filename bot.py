@@ -222,7 +222,7 @@ def announcement_view(command, voters=(), *, member_ids=(), closed=False):
         mentions = " ".join(f"<@&{role_id}>" for role_id in VOTE_PING_ROLES)
         card.add_item(discord.ui.TextDisplay(f"@here {mentions}"))
         card.add_item(discord.ui.Separator())
-        card.add_item(discord.ui.TextDisplay("**🎮 Session Vote**\nA session vote has begun. Only vote if you plan on joining."))
+        card.add_item(discord.ui.TextDisplay("**<:pastelwhitegamecontroller:1584361529447551186> Session Vote**\nA session vote has begun. Only vote if you plan on joining."))
         card.add_item(discord.ui.ActionRow(
             discord.ui.Button(label=f"Current Voters: {len(voters)}/{VOTE_GOAL}", disabled=True,
                               custom_id=VOTE_STATE + "".join(voters)),
@@ -477,12 +477,13 @@ def session_view(data):
     card.add_item(discord.ui.Separator())
     name = str(data.get("Name", "Unavailable")).replace("`", "`")
     card.add_item(discord.ui.TextDisplay(
-        f"**🎮 In-Game Information**\n**Server Name:** `{name}`\n"
+        f"**<:pastelwhitegamecontroller:1584361529447551186> In-Game Information**\n**Server Name:** `{name}`\n"
         f"**Join Code:** `{code or 'Unavailable'}`\n**Owner:** `{owner_label}`"
     ))
     card.add_item(discord.ui.Separator())
-    for label, value in (("👥 Player Count", count if count is not None else "-"),
-                         ("📎 In Queue", len(queue) if isinstance(queue, list) else "-"), ("📋 Staff In-Game", staff)):
+    for label, value in (("<:membericon:1584361484811640843> Player Count", count if count is not None else "-"),
+                         ("<:whitelinkchainicon:1584361407745630208> In Queue", len(queue) if isinstance(queue, list) else "-"),
+                         ("<:whitelinkchainicon:1584361407745630208> Staff In-Game", staff)):
         card.add_item(discord.ui.Section(discord.ui.TextDisplay(f"**{label}**"),
                                          accessory=discord.ui.Button(label=str(value), disabled=True)))
     card.add_item(discord.ui.Separator())
@@ -1623,13 +1624,15 @@ class WSRP(discord.Client):
                         if gallery is None:
                             continue
                         notes = [item for item in texts if item.content.startswith(("Staff: ER:LC", "Staff: the ER:LC"))]
+                        old_controller = any("🎮" in item.content for item in texts)
                         asset = SESSION_ART[event]
                         filename = "wsrp-" + asset.split("/")[-2] + ".png"
-                        if notes or not any(file.filename == filename for file in post.attachments):
+                        if notes or old_controller or not any(file.filename == filename for file in post.attachments):
                             for item in notes:
                                 item.parent.remove_item(item)
                             for item in texts:
-                                item.content = item.content.replace("Wisconsin State Roleplay", "Carolina Roleplay")
+                                item.content = item.content.replace("Wisconsin State Roleplay", "Carolina Roleplay").replace(
+                                    "🎮", "<:pastelwhitegamecontroller:1584361529447551186>")
                             gallery.items = [discord.MediaGalleryItem(asset, description="Carolina Roleplay session announcement")]
                             view.stop()
                             await deliver_panel(post, view=view, allowed_mentions=NO_PINGS)
