@@ -115,31 +115,49 @@ class OverflowManager:
                 except (discord.HTTPException, OSError, ValueError):
                     log.exception("Could not remove empty overflow voice channel %s", raw_id)
 
-    async def create_next(self, guild, base_id):
+    def group_slots(self, guild, base_id):
         base = guild.get_channel(base_id)
         if not isinstance(base, discord.VoiceChannel):
-            return
+            return None, {}
         prefix = name_prefix(base)
-        existing = {}
+        slots = {1: [base]}
         candidates = {channel.id: channel for channel in guild.voice_channels if channel.id not in self.deleted}
         candidates.update({channel_id: channel for channel_id, channel in self.created.items()
                            if channel_id not in self.deleted})
-        matching_ids = set()
         for channel in candidates.values():
-            if channel.category_id != base.category_id:
+            if channel.id == base.id or channel.category_id != base.category_id:
                 continue
-            for number in range(1, MAX_CHANNELS + 1):
+            for number in range(2, MAX_CHANNELS + 1):
                 if channel.name.casefold() == f"{prefix}{number}".casefold():
-                    existing[number] = channel
-                    matching_ids.add(channel.id)
-        existing[1] = base
-        matching_ids.add(base.id)
-        if len(matching_ids) >= MAX_CHANNELS:
+                    slots.setdefault(number, []).append(channel)
+        return base, slots
+
+    async def cleanup_unneeded_spares(self, guild, base_id):
+        base, slots = self.group_slots(guild, base_id)
+        if base is None:
             return
-        number = next((number for number in range(2, MAX_CHANNELS + 1) if number not in existing), None)
+        for number in range(MAX_CHANNELS, 1, -1):
+            if any(previous.members for previous in slots.get(number - 1, [])):
+                continue
+            for channel in slots.get(number, []):
+                if str(channel.id) not in self.channels or channel.members:
+                    continue
+                try:
+                    await self.remove_empty(guild, channel, allow_unused=True)
+                except (discord.HTTPException, OSError, ValueError):
+                    log.exception("Could not remove unneeded overflow voice channel %s", channel.id)
+
+    async def create_next(self, guild, base_id):
+        base, slots = self.group_slots(guild, base_id)
+        if base is None or sum(len(channels) for channels in slots.values()) >= MAX_CHANNELS:
+            return
+        number = next((number for number in range(2, MAX_CHANNELS + 1) if number not in slots), None)
         if number is None:
             return
-        previous = existing[max(value for value in existing if value < number)]
+        previous = next((channel for channel in slots.get(number - 1, []) if channel.members), None)
+        if previous is None:
+            return
+        prefix = name_prefix(base)
         # Refuse to create a channel if the ownership record cannot be persisted.
         self.save()
         async with voice_session_lock.guard:
@@ -185,6 +203,8 @@ class OverflowManager:
                 await self.remove_empty(guild, before)
             if previous_base is not None and previous_base != next_base:
                 await self.cleanup_empty_group(guild, previous_base)
+            if previous_base is not None:
+                await self.cleanup_unneeded_spares(guild, previous_base)
             if not after:
                 return
             record = self.channels.get(str(after.id))
@@ -197,6 +217,8 @@ class OverflowManager:
                 base_id = after.id
             else:
                 return
+            if base_id != previous_base:
+                await self.cleanup_unneeded_spares(guild, base_id)
             await self.create_next(guild, base_id)
 
     async def reconcile(self, guild):
@@ -218,4 +240,5 @@ class OverflowManager:
                         log.exception("Could not remove empty overflow voice channel %s", raw_id)
             for base_id in {record["base"] for record in self.channels.values()}:
                 await self.cleanup_empty_group(guild, base_id)
+                await self.cleanup_unneeded_spares(guild, base_id)
 

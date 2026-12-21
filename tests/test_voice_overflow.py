@@ -39,6 +39,7 @@ class VoiceOverflowTests(unittest.IsolatedAsyncioTestCase):
         self.guild.get_channel = lambda channel_id: self.guild.channels_by_id.get(channel_id)
         category = SimpleNamespace(id=5)
         self.base = FakeVoice(1582201443128053852, "Traffic stop 1", self.guild, category)
+        self.base.members = [object()]
         self.guild.voice_channels.append(self.base)
         self.guild.channels_by_id[self.base.id] = self.base
         self.manager = voice_overflow.OverflowManager()
@@ -52,8 +53,14 @@ class VoiceOverflowTests(unittest.IsolatedAsyncioTestCase):
         voice_session_lock.STATE_PATH = self.old_lock
 
     async def test_creates_numbered_channels_below_group_and_caps_at_four(self):
-        for _ in range(5):
-            await self.manager.handle(self.guild, None, self.base)
+        await self.manager.handle(self.guild, None, self.base)
+        second = self.manager.created[900]
+        second.members = [object()]
+        await self.manager.handle(self.guild, None, second)
+        third = self.manager.created[901]
+        third.members = [object()]
+        await self.manager.handle(self.guild, None, third)
+        await self.manager.handle(self.guild, None, third)
         self.assertEqual(self.base.clone.await_count, 3)
         self.assertEqual([call.kwargs["name"] for call in self.base.clone.await_args_list],
                          ["Traffic stop 2", "Traffic stop 3", "Traffic stop 4"])
@@ -65,7 +72,39 @@ class VoiceOverflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_simultaneous_joins_do_not_duplicate_channel_numbers(self):
         await asyncio.gather(*(self.manager.handle(self.guild, None, self.base) for _ in range(6)))
         self.assertEqual([call.kwargs["name"] for call in self.base.clone.await_args_list],
-                         ["Traffic stop 2", "Traffic stop 3", "Traffic stop 4"])
+                         ["Traffic stop 2"])
+
+    async def test_fourth_only_exists_when_third_is_occupied(self):
+        await self.manager.handle(self.guild, None, self.base)
+        second = self.manager.created[900]
+        second.members = [object()]
+        await self.manager.handle(self.guild, None, second)
+        third = self.manager.created[901]
+        await self.manager.handle(self.guild, None, self.base)
+        self.assertEqual(self.base.clone.await_count, 2)
+        third.members = [object()]
+        await self.manager.handle(self.guild, None, third)
+        fourth = self.manager.created[902]
+        self.assertEqual(fourth.name, "Traffic stop 4")
+        third.members = []
+        await self.manager.handle(self.guild, third, None)
+        fourth.delete.assert_awaited_once()
+
+    async def test_restart_cleans_old_unneeded_channels(self):
+        extras = []
+        for channel_id, number in ((900, 2), (901, 3), (902, 4)):
+            channel = FakeVoice(channel_id, f"Traffic stop {number}", self.guild, self.base.category)
+            self.guild.voice_channels.append(channel)
+            self.guild.channels_by_id[channel.id] = channel
+            self.manager.channels[str(channel.id)] = {"base": self.base.id, "used": False}
+            extras.append(channel)
+        self.manager.save()
+        restored = voice_overflow.OverflowManager()
+        restored.start()
+        await restored.reconcile(self.guild)
+        extras[0].delete.assert_not_awaited()
+        extras[1].delete.assert_awaited_once()
+        extras[2].delete.assert_awaited_once()
 
     async def test_all_four_original_channels_are_configured(self):
         self.assertEqual(set(voice_overflow.BASES),
@@ -105,6 +144,7 @@ class VoiceOverflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_restart_removes_unused_copy_when_original_is_empty(self):
         await self.manager.handle(self.guild, None, self.base)
         second = self.manager.created[900]
+        self.base.members = []
         restored = voice_overflow.OverflowManager()
         restored.start()
         await restored.reconcile(self.guild)
@@ -130,6 +170,7 @@ class VoiceOverflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_manual_channels_are_counted_but_not_deleted(self):
         manual = FakeVoice(800, "Traffic stop 2", self.guild, self.base.category)
+        manual.members = [object()]
         self.guild.voice_channels.append(manual)
         self.guild.channels_by_id[manual.id] = manual
         await self.manager.handle(self.guild, None, self.base)
