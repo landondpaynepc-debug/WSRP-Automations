@@ -31,6 +31,7 @@ import giveaways
 import staff_info
 import session_votes
 import server_logs
+import session_boost
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -1810,7 +1811,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway", "$boost"}
         )
         if not recognized:
             return
@@ -1826,6 +1827,25 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
+        if command == "$boost":
+            if not is_staff(message.author, STAFF_COMMAND_ROLES):
+                return
+            try:
+                destination = message.guild.get_channel(SESSION_CHANNEL)
+                if destination is None:
+                    destination = await message.guild.fetch_channel(SESSION_CHANNEL)
+                data = await server_snapshot()
+                roles = session_boost.roles_for(message.guild)
+                await destination.send(
+                    view=session_boost.panel(data.get("JoinKey"), message.author.id, roles),
+                    allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=roles),
+                    nonce=message.id,
+                )
+            except (discord.HTTPException, OSError, ValueError):
+                log.exception("Could not post the session boost panel")
+                await message.channel.send("I couldn't post the session boost. Please check my permissions.",
+                                           allowed_mentions=NO_PINGS, delete_after=30)
+            return
         if command and command.split(None, 1)[0] == "$giveaway":
             if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return

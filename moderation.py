@@ -56,6 +56,7 @@ def help_panel(message):
         "**$ssd**\nAnnounce session shutdown and request the ER:LC server shutdown.",
         "**$ssv** · `$svv`\nStart a session vote. Members can vote using the button.",
         "**$sessioninfo**\nPost or refresh the live session information panel.",
+        "**$boost**\nAnnounce that the session needs more players.",
         "**$department**\nPost the Carolina Roleplay department invite links with the departments banner.",
         "**$boutique**\nPost the Carolina Roleplay boutique panel and its coming-soon notice.",
         "**$whitelisted**\nPost the unwhitelisted personnel regulations panel.",
