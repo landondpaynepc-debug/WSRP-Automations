@@ -33,7 +33,7 @@ class SessionEmojiTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("<:pastelwhitegamecontroller:1584361529447551186> In-Game Information" in s for s in texts))
         self.assertIn("**<:membericon:1584361484811640843> Player Count**", texts)
         self.assertIn("**<:whitelinkchainicon:1584361407745630208> In Queue**", texts)
-        self.assertIn("**<:whitelinkchainicon:1584361407745630208> Staff In-Game**", texts)
+        self.assertIn("**<:whiteclipboardicon:1584361432802398228> Staff In-Game**", texts)
         buttons = [item.label for item in panel.walk_children() if isinstance(item, discord.ui.Button)]
         self.assertIn("3", buttons)
         self.assertIn("2", buttons)

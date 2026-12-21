@@ -483,7 +483,7 @@ def session_view(data):
     card.add_item(discord.ui.Separator())
     for label, value in (("<:membericon:1584361484811640843> Player Count", count if count is not None else "-"),
                          ("<:whitelinkchainicon:1584361407745630208> In Queue", len(queue) if isinstance(queue, list) else "-"),
-                         ("<:whitelinkchainicon:1584361407745630208> Staff In-Game", staff)):
+                         ("<:whiteclipboardicon:1584361432802398228> Staff In-Game", staff)):
         card.add_item(discord.ui.Section(discord.ui.TextDisplay(f"**{label}**"),
                                          accessory=discord.ui.Button(label=str(value), disabled=True)))
     card.add_item(discord.ui.Separator())
