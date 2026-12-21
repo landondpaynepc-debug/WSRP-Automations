@@ -30,6 +30,7 @@ import global_moderation
 import giveaways
 import staff_info
 import session_votes
+import server_logs
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -1486,6 +1487,12 @@ class WSRP(discord.Client):
     health_runner = None
     checked_assistance = False
 
+    def dispatch(self, event, /, *args, **kwargs):
+        super().dispatch(event, *args, **kwargs)
+        logger = getattr(self, "server_logger", None)
+        if logger is not None:
+            logger.capture(event, *args)
+
     def schedule_staff_refresh(self):
         if not PRESENCE_INTENT_ENABLED:
             return
@@ -1704,6 +1711,8 @@ class WSRP(discord.Client):
             await asyncio.sleep(15)
 
     async def close(self):
+        if getattr(self, "server_logger", None):
+            await self.server_logger.stop()
         if getattr(self, "poll_manager", None):
             await self.poll_manager.stop()
         if getattr(self, "giveaway_manager", None):
@@ -1719,6 +1728,8 @@ class WSRP(discord.Client):
         await super().close()
 
     async def setup_hook(self):
+        self.server_logger = server_logs.ServerLogger(self)
+        self.server_logger.start()
         self.command_tree = StaffCommandTree(self)
         await membercount.register_global(self, self.command_tree, GUILD)
         await staff_commands.register(self, self.command_tree)
