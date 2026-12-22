@@ -162,6 +162,11 @@ VOTE_STATE = "votes:"
 vote_lock = asyncio.Lock()
 
 
+def vote_allowed_mentions():
+    return discord.AllowedMentions(everyone=True, users=False, replied_user=False,
+                                   roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
+
+
 def vote_token(post_id, member_id):
     digest = hashlib.sha256(f"{post_id}/{member_id}".encode()).digest()
     return base64.urlsafe_b64encode(digest).decode()[:7]
@@ -194,7 +199,7 @@ class CastSessionVote(discord.ui.Button):
                     session_votes.add(post.id, interaction.user.id)
                     try:
                         # Rebuild with live callbacks so voting remains available after each edit.
-                        await deliver_panel(post, view=announcement_view("$ssv", voters), allowed_mentions=NO_PINGS)
+                        await deliver_panel(post, view=announcement_view("$ssv", voters), allowed_mentions=vote_allowed_mentions())
                     except (discord.HTTPException, ValueError):
                         try:
                             session_votes.remove(post.id, interaction.user.id)
@@ -392,7 +397,7 @@ async def change_session(message, command):
                 log.warning("WSRP shutdown command %s: %s", message.id, note)
         if poll:
             try:
-                await deliver_panel(poll, view=announcement_view("$ssv", tokens, closed=True), allowed_mentions=NO_PINGS)
+                await deliver_panel(poll, view=announcement_view("$ssv", tokens, closed=True), allowed_mentions=vote_allowed_mentions())
             except discord.HTTPException:
                 log.warning("Could not close session vote %s", poll.id)
 
@@ -1988,8 +1993,7 @@ class WSRP(discord.Client):
             last_vote_channel = message.channel
             mentions = NO_PINGS
             if command == "$ssv":
-                mentions = discord.AllowedMentions(everyone=True, users=False, replied_user=False,
-                                                  roles=[discord.Object(id=i) for i in VOTE_PING_ROLES])
+                mentions = vote_allowed_mentions()
             await deliver_panel(message.channel, view=announcement_view(command), nonce=message.id, allowed_mentions=mentions)
             try:
                 await message.delete()
