@@ -1,15 +1,15 @@
-"""Track Police and Sheriff vehicles that have no livery."""
+"""Track Police and Sheriff vehicles using the default Standard livery."""
 import re
 
 PLAYER_NAME = re.compile(r"^[A-Za-z0-9_]{3,20}$")
 REQUIRED_TEAMS = {"police", "sheriff"}
-MISSING_TEXTURES = {"", "none", "no livery", "no texture", "unmarked", "standard", "undercover"}
+MISSING_TEXTURES = {"standard"}
 GRACE_SECONDS = 60
 MAX_SAMPLE_GAP = 40
 
 
 def missing_livery_owners(snapshot):
-    """Return only players with a single, explicitly unmarked spawned vehicle."""
+    """Return players with a single vehicle explicitly using the Standard livery."""
     players = snapshot.get("Players")
     vehicles = snapshot.get("Vehicles")
     if not isinstance(players, list) or not isinstance(vehicles, list):
@@ -40,7 +40,7 @@ def missing_livery_owners(snapshot):
         if "Texture" not in car:
             continue
         texture = car["Texture"]
-        if texture is not None and (not isinstance(texture, str) or texture.strip().casefold() not in MISSING_TEXTURES):
+        if not isinstance(texture, str) or texture.strip().casefold() not in MISSING_TEXTURES:
             continue
         name, player_id, team = by_name[owner]
         model = car.get("Name")
