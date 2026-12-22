@@ -325,27 +325,45 @@ async def change_session(message, command):
         channel = await message.guild.fetch_channel(SESSION_CHANNEL)
     async with vote_lock:
         try:
-            previous, _, _ = await latest_event(channel, {"$ssd", "$ssu"})
-        except (discord.HTTPException, ValueError):
+            previous, _, _ = await asyncio.wait_for(latest_event(channel, {"$ssd", "$ssu"}), timeout=5)
+        except (discord.HTTPException, ValueError, asyncio.TimeoutError):
             log.warning("Could not read session history in channel %s", channel.id)
             previous = None
         poll, tokens = None, []
         sources = [channel, message.channel, last_vote_channel]
-        if last_vote_channel is None and command == "$ssu":
-            # Recover votes posted outside the sessions channel before a process restart.
-            sources.extend(c for c in message.guild.text_channels
-                           if c.last_message_id and (previous is None or c.last_message_id > previous.id)
-                           and c.permissions_for(message.guild.me).read_message_history)
         for source in dict.fromkeys(c for c in sources if c):
             cutoff = poll or previous
             if cutoff and source.last_message_id and source.last_message_id <= cutoff.id:
                 continue
             try:
-                found, _, marks = await latest_event(source, {"$ssv"}, after=cutoff)
-            except (discord.HTTPException, ValueError):
+                found, _, marks = await asyncio.wait_for(latest_event(source, {"$ssv"}, after=cutoff), timeout=5)
+            except (discord.HTTPException, ValueError, asyncio.TimeoutError):
                 continue
             if found and (poll is None or found.id > poll.id):
                 poll, tokens = found, marks
+        if poll is None and last_vote_channel is None and command == "$ssu":
+            # After a restart, bound the search for votes posted outside the sessions channel.
+            async def recover(source):
+                try:
+                    return await latest_event(source, {"$ssv"}, after=previous)
+                except (discord.HTTPException, ValueError):
+                    return None, None, []
+
+            other_channels = [c for c in message.guild.text_channels
+                              if c not in sources and c.last_message_id
+                              and (previous is None or c.last_message_id > previous.id)
+                              and c.permissions_for(message.guild.me).read_message_history]
+            tasks = [asyncio.create_task(recover(c)) for c in other_channels]
+            if tasks:
+                done, pending = await asyncio.wait(tasks, timeout=5)
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
+                for task in done:
+                    found, _, marks = task.result()
+                    if found and (poll is None or found.id > poll.id):
+                        poll, tokens = found, marks
         ids = []
         if command == "$ssu" and tokens:
             try:
@@ -1974,6 +1992,8 @@ class WSRP(discord.Client):
             command = "$ssv"
         if command in SESSION_ART:
             if not is_staff(message.author, STAFF_COMMAND_ROLES):
+                await message.channel.send("You need a staff role to use session commands.",
+                                           allowed_mentions=NO_PINGS, delete_after=15)
                 return
             if command in ("$ssu", "$ssd"):
                 try:
