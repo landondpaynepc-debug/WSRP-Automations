@@ -696,28 +696,60 @@ def departments_panel():
     return view
 
 
+BOUTIQUE_STORE_URL = "https://www.roblox.com/games/138334306440684/?tab=store"
+BOUTIQUE_PASSES = (
+    ("Paid Advertisement - Here Ping", 2130684655),
+    ("VIP", 2132580728),
+    ("SPGW - No Ping", 2132454282),
+    ("SPGW - Everyone Ping", 2129982887),
+    ("Queue Skip - Advertisements & Sponsorships", 2132826403),
+    ("Paid Advertisement - Everyone Ping", 2129078464),
+    ("Premium", 2132322315),
+    ("SPGW - Here Ping", 2132064880),
+    ("Paid Advertisement - No Ping", 1420740459),
+)
+
+
+class BoutiqueSelect(discord.ui.Select):
+    def __init__(self):
+        super().__init__(placeholder="Choose a game pass", custom_id="crp:boutique:pass:v1",
+                         options=[discord.SelectOption(label=name, value=str(pass_id))
+                                  for name, pass_id in BOUTIQUE_PASSES])
+
+    async def callback(self, interaction):
+        selected = next(((name, pass_id) for name, pass_id in BOUTIQUE_PASSES
+                         if str(pass_id) == self.values[0]), None)
+        if selected is None:
+            await interaction.response.send_message("This pass is no longer available. Please open the store.", ephemeral=True)
+            return
+        name, pass_id = selected
+        view = discord.ui.View(timeout=300)
+        view.add_item(discord.ui.Button(label="View on Roblox", url=f"https://www.roblox.com/game-pass/{pass_id}/view"))
+        await interaction.response.send_message(f"**{name}**", view=view, ephemeral=True, allowed_mentions=NO_PINGS)
+
+
+class BoutiquePanel(discord.ui.LayoutView):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Container(
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(BOUTIQUE_BANNER, description="Carolina Roleplay Boutique")
+            ),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay(
+                "Support Carolina Roleplay! Choose a game pass below to view it on Roblox, "
+                "or open the full store to browse all available passes."
+            ),
+            discord.ui.Separator(),
+            discord.ui.ActionRow(BoutiqueSelect()),
+            discord.ui.ActionRow(discord.ui.Button(label="Open Store", url=BOUTIQUE_STORE_URL)),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay("-# Carolina Roleplay | Boutique"),
+        ))
+
+
 def boutique_panel():
-    coming_soon = discord.ui.Select(
-        placeholder="COMING SOON",
-        options=[discord.SelectOption(label="Coming Soon", value="coming_soon")],
-        disabled=True,
-    )
-    view = discord.ui.LayoutView(timeout=None)
-    view.add_item(discord.ui.Container(
-        discord.ui.MediaGallery(
-            discord.MediaGalleryItem(BOUTIQUE_BANNER, description="Carolina Roleplay Boutique")
-        ),
-        discord.ui.Separator(),
-        discord.ui.TextDisplay(
-            "Support Carolina Roleplay! Boutique perks and server advertisements are coming soon. "
-            "Please check back later."
-        ),
-        discord.ui.Separator(),
-        discord.ui.ActionRow(coming_soon),
-        discord.ui.Separator(),
-        discord.ui.TextDisplay("-# Carolina Roleplay | Boutique"),
-    ))
-    return view
+    return BoutiquePanel()
 
 
 def unwhitelisted_rules():
@@ -799,6 +831,7 @@ async def refresh_legacy_community_panels(guild):
         "-# Wisconsin State Roleplay | Department Links": departments_panel,
         "-# Carolina Roleplay | Department Links": departments_panel,
         "-# Wisconsin State Roleplay | Boutique": boutique_panel,
+        "-# Carolina Roleplay | Boutique": boutique_panel,
         "-# Wisconsin State Roleplay | Whitelisted Regulations": whitelisted_panel,
         "-# Carolina Roleplay | Whitelisted Regulations": whitelisted_panel,
         "-# Carolina Roleplay | Avora": lambda: AvoraPanel(guild.id),
@@ -1777,6 +1810,7 @@ class WSRP(discord.Client):
         self.add_view(LegacyAssistance())
         self.add_view(VerificationPanel())
         self.add_view(Dashboard())
+        self.add_view(BoutiquePanel())
         self.add_view(TicketControls())
         self.add_view(onboarding.OnboardingPanel())
         self.add_view(onboarding.AgreementView())
