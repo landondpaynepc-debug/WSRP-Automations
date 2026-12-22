@@ -32,6 +32,7 @@ import staff_info
 import session_votes
 import server_logs
 import session_boost
+import purchase_claims
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -742,7 +743,8 @@ class BoutiquePanel(discord.ui.LayoutView):
             ),
             discord.ui.Separator(),
             discord.ui.ActionRow(BoutiqueSelect()),
-            discord.ui.ActionRow(discord.ui.Button(label="Open Store", url=BOUTIQUE_STORE_URL)),
+            discord.ui.ActionRow(discord.ui.Button(label="Open Store", url=BOUTIQUE_STORE_URL),
+                                 purchase_claims.ClaimPurchase()),
             discord.ui.Separator(),
             discord.ui.TextDisplay("-# Carolina Roleplay | Boutique"),
         ))
