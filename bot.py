@@ -1849,7 +1849,12 @@ class WSRP(discord.Client):
                     log.warning("Could not delete onboarding command in channel %s", message.channel.id)
             return
         if message.guild.id != GUILD:
-            if message.guild.id not in AVORA_DEPARTMENT_GUILDS or message.content.strip().lower() != "$avora":
+            command = message.content.strip().lower()
+            name = command.split(None, 1)[0] if command else ""
+            is_avora = message.guild.id in AVORA_DEPARTMENT_GUILDS and command == "$avora"
+            is_doj_global_moderation = (message.guild.id == 1585166924092805133
+                                        and name in global_moderation.GLOBAL_COMMANDS)
+            if not (is_avora or is_doj_global_moderation):
                 return
             try:
                 await self.process_command(message)
@@ -1859,7 +1864,7 @@ class WSRP(discord.Client):
                 except discord.NotFound:
                     pass
                 except discord.HTTPException:
-                    log.warning("Could not delete Avora command in channel %s", message.channel.id)
+                    log.warning("Could not delete command in channel %s", message.channel.id)
             return
         if message.channel.id == PHOTO_CHANNEL and message.attachments:
             await repost_channel_photo(message)
