@@ -13,6 +13,7 @@ SERVER_IDS = (
     ("Charlotte Fire & Rescue", 1572470914786926602),
     ("NC Department Of Transportation", 1572470237398573170),
     ("Carolina Operations", 1583263987909263362),
+    ("Carolina DOJ", 1585166924092805133),
 )
 MANAGEMENT_ROLES = {1579407244787982388, 1579407241818415246}
 GLOBAL_COMMANDS = {"$globalban", "$unglobalban"}
