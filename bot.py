@@ -1823,9 +1823,12 @@ class WSRP(discord.Client):
                         if time.monotonic() - last_diagnostic >= 60:
                             players = data.get("Players")
                             logging.getLogger("discord.client").info(
-                                "Communications monitor: players=%s pending=%s due=%s",
+                                "Communications monitor: players=%s pending=%s due=%s; pending names=%s",
                                 len(players) if isinstance(players, list) else "unavailable",
-                                len(monitor.pending), len(actions))
+                                len(monitor.pending), len(actions),
+                                [p.get("Player", "").rpartition(":")[0] for p in (players or [])
+                                 if isinstance(p, dict) and isinstance(p.get("Player"), str)
+                                 and p["Player"].rpartition(":")[2] in monitor.pending])
                             last_diagnostic = time.monotonic()
                         if actions:
                             player_id, username, action = actions[0]
@@ -1839,6 +1842,11 @@ class WSRP(discord.Client):
                             elif (any(status)
                                   or communications.in_voice(username, communications.voice_names(guild))
                                   or communications.in_voice(username, communications.exempt_names(guild))):
+                                logging.getLogger("discord.client").info(
+                                    "Communications skipped %s: linked exempt=%s linked voice=%s voice-name=%s exempt-name=%s",
+                                    username, status[0], status[1],
+                                    communications.in_voice(username, communications.voice_names(guild)),
+                                    communications.in_voice(username, communications.exempt_names(guild)))
                                 monitor.pending.pop(player_id, None)
                             else:
                                 command = (f":pm {username} Please join communications, crpnc. "
@@ -1848,7 +1856,7 @@ class WSRP(discord.Client):
                                 completed_at = time.monotonic()
                                 monitor.complete(player_id, action, ok, completed_at, completed_at + delay)
                                 if ok:
-                                    logging.getLogger("discord.client").info("Communications %s command accepted for player %s", action, player_id)
+                                    logging.getLogger("discord.client").info("Communications %s command accepted for player %s (%s)", action, username, player_id)
             except (discord.HTTPException, discord.ClientException, asyncio.TimeoutError):
                 monitor.reset()
                 log.warning("Communications check could not obtain reliable Discord voice data")
