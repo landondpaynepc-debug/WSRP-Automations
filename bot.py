@@ -271,6 +271,17 @@ async def latest_event(channel, commands, after=None):
     return None, None, []
 
 
+async def report_outbound_ip():
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as client:
+            async with client.get("https://checkip.amazonaws.com", allow_redirects=False) as response:
+                if response.status == 200:
+                    address = ipaddress.ip_address((await response.text()).strip())
+                    log.warning("Current observed outbound IP: %s", address)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        log.warning("Could not determine the current outbound IP")
+
+
 async def send_livery_command(command):
     """Send an ER:LC command and respect rate limits and authorization backoff."""
     global next_check, command_auth_retry_at, command_ip_log_at
@@ -1794,6 +1805,7 @@ class WSRP(discord.Client):
         await self.wait_until_ready()
         monitor = communications.CommunicationsMonitor()
         logging.getLogger("discord.client").info("ER:LC communications monitoring started for guild %s", GUILD)
+        last_diagnostic = 0.0
         while not self.is_closed():
             try:
                 guild = self.get_guild(GUILD)
@@ -1808,6 +1820,12 @@ class WSRP(discord.Client):
                         data = await server_snapshot()
                         actions = monitor.observe(data, communications.voice_names(guild),
                                                   communications.exempt_names(guild))
+                        if time.monotonic() - last_diagnostic >= 60:
+                            players = data.get("Players")
+                            log.info("Communications monitor: players=%s pending=%s due=%s",
+                                     len(players) if isinstance(players, list) else "unavailable",
+                                     len(monitor.pending), len(actions))
+                            last_diagnostic = time.monotonic()
                         if actions:
                             player_id, username, action = actions[0]
                             status = await communications.linked_status(guild, player_id)
@@ -1871,6 +1889,7 @@ class WSRP(discord.Client):
         self.voice_overflow.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
         self.communications_task = asyncio.create_task(self.monitor_communications())
+        asyncio.create_task(report_outbound_ip())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
         session_controls.add_item(CastSessionVote())
