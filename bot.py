@@ -1822,9 +1822,10 @@ class WSRP(discord.Client):
                                                   communications.exempt_names(guild))
                         if time.monotonic() - last_diagnostic >= 60:
                             players = data.get("Players")
-                            log.info("Communications monitor: players=%s pending=%s due=%s",
-                                     len(players) if isinstance(players, list) else "unavailable",
-                                     len(monitor.pending), len(actions))
+                            logging.getLogger("discord.client").info(
+                                "Communications monitor: players=%s pending=%s due=%s",
+                                len(players) if isinstance(players, list) else "unavailable",
+                                len(monitor.pending), len(actions))
                             last_diagnostic = time.monotonic()
                         if actions:
                             player_id, username, action = actions[0]
