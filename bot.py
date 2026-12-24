@@ -1775,7 +1775,7 @@ class WSRP(discord.Client):
     async def monitor_communications(self):
         await self.wait_until_ready()
         monitor = communications.CommunicationsMonitor()
-        log.info("ER:LC communications monitoring started for guild %s", GUILD)
+        logging.getLogger("discord.client").info("ER:LC communications monitoring started for guild %s", GUILD)
         while not self.is_closed():
             try:
                 guild = self.get_guild(GUILD)
@@ -1796,7 +1796,7 @@ class WSRP(discord.Client):
                                     f":pm {username} Please join communications, crpnc")
                                 monitor.complete(player_id, ok, time.monotonic() + delay)
                                 if ok:
-                                    log.info("Communications reminder accepted for player %s", player_id)
+                                    logging.getLogger("discord.client").info("Communications reminder accepted for player %s", player_id)
             except (discord.HTTPException, discord.ClientException, asyncio.TimeoutError):
                 monitor.reset()
                 log.warning("Communications check could not obtain reliable Discord voice data")
