@@ -1806,12 +1806,14 @@ class WSRP(discord.Client):
                                 len(players) if isinstance(players, list) else "unavailable",
                                 len(monitor.pending), len(actions))
                             last_diagnostic = time.monotonic()
-                        if actions:
-                            player_id, username, action = actions[0]
+                        for player_id, username, action in actions:
                             status = await communications.linked_status(guild, player_id)
                             now = time.monotonic()
                             if not self.is_ready() or guild.unavailable or not guild.chunked:
                                 monitor.reset()
+                                break
+                            if now - data.get("_players_observed_at", 0) > communications.MAX_SAMPLE_GAP:
+                                break
                             elif status is None:
                                 monitor.complete(player_id, action, False, now, now + 60)
                                 log.warning("Dock could not confirm communications exemption for player %s", player_id)
@@ -1819,6 +1821,8 @@ class WSRP(discord.Client):
                                   or communications.in_voice(username, communications.voice_names(guild))
                                   or communications.in_voice(username, communications.exempt_names(guild))):
                                 monitor.pending.pop(player_id, None)
+                                logging.getLogger("discord.client").info(
+                                    "Communications check skipped player %s: exempt or in voice", player_id)
                             else:
                                 command = (f":pm {username} Please join communications, crpnc. "
                                            "You have 5 minutes to join or you will be jailed."
@@ -1828,6 +1832,7 @@ class WSRP(discord.Client):
                                 monitor.complete(player_id, action, ok, completed_at, completed_at + delay)
                                 if ok:
                                     logging.getLogger("discord.client").info("Communications %s command accepted for player %s", action, player_id)
+                                break
             except (discord.HTTPException, discord.ClientException, asyncio.TimeoutError):
                 monitor.reset()
                 log.warning("Communications check could not obtain reliable Discord voice data")
