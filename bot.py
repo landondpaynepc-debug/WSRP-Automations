@@ -1805,16 +1805,6 @@ class WSRP(discord.Client):
                                 "Communications monitor: players=%s pending=%s due=%s",
                                 len(players) if isinstance(players, list) else "unavailable",
                                 len(monitor.pending), len(actions))
-                            for player in players if isinstance(players, list) else []:
-                                value = player.get("Player", "") if isinstance(player, dict) else ""
-                                name, _, player_id = value.rpartition(":") if isinstance(value, str) else ("", "", "")
-                                if name.casefold() == "cocoisjscool553":
-                                    linked = await communications.linked_status(guild, player_id)
-                                    logging.getLogger("discord.client").info(
-                                        "Communications test player: pending=%s voice-name=%s exempt-name=%s linked=%s",
-                                        player_id in monitor.pending,
-                                        communications.in_voice(name, communications.voice_names(guild)),
-                                        communications.in_voice(name, communications.exempt_names(guild)), linked)
                             last_diagnostic = time.monotonic()
                         if actions:
                             player_id, username, action = actions[0]
