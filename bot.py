@@ -1817,7 +1817,7 @@ class WSRP(discord.Client):
                             elif status is None:
                                 monitor.complete(player_id, action, False, now, now + 60)
                                 log.warning("Dock could not confirm communications exemption for player %s", player_id)
-                            elif (any(status)
+                            elif (status[0]
                                   or communications.in_voice(username, communications.voice_names(guild))
                                   or communications.in_voice(username, communications.exempt_names(guild))):
                                 monitor.pending.pop(player_id, None)

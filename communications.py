@@ -34,13 +34,15 @@ def exempt_names(guild):
 
 
 def voice_names(guild):
-    """Collect human voice participants' visible and account names."""
+    """Collect human voice participants' server nicknames."""
     names = set()
     for channel in [*guild.voice_channels, *guild.stage_channels]:
         for member in channel.members:
             if getattr(member, "bot", False):
                 continue
-            names.update(member_names(member))
+            nickname = getattr(member, "nick", None)
+            if isinstance(nickname, str) and nickname.strip():
+                names.add(nickname.casefold())
     return names
 
 
