@@ -11,6 +11,9 @@ GRACE_SECONDS = 60
 JAIL_SECONDS = 300
 MAX_SAMPLE_GAP = 40
 EXEMPT_ROLES = {1579407241818415246, 1584120232845254666}
+DOCK_REQUEST_SPACING = 1.2
+_dock_lock = asyncio.Lock()
+_dock_next_request = 0.0
 
 
 def member_names(member):
@@ -49,20 +52,41 @@ def in_voice(username, names):
 
 async def linked_status(guild, player_id):
     """Return (exempt, in_voice), or None if Dock cannot reliably answer."""
+    global _dock_next_request
     key = os.getenv("DOCK_API_KEY")
     if not key:
         return None
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
-            async with session.get("https://api.docksys.xyz/v2/roblox",
-                                   params={"robloxId": str(player_id), "guildId": str(guild.id)},
-                                   headers={"Authorization": f"Bearer {key}"}, allow_redirects=False) as response:
-                if response.status == 404:
-                    return False, False
-                if response.status != 200:
-                    logging.getLogger("discord.client").warning("Dock communications lookup returned HTTP %s", response.status)
-                    return None
-                payload = await response.json(content_type=None)
+        async with _dock_lock:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+                for attempt in range(2):
+                    loop = asyncio.get_running_loop()
+                    wait = _dock_next_request - loop.time()
+                    if wait > 5:
+                        return None
+                    if wait > 0:
+                        await asyncio.sleep(wait)
+                    _dock_next_request = loop.time() + DOCK_REQUEST_SPACING
+                    async with session.get("https://api.docksys.xyz/v2/roblox",
+                                           params={"robloxId": str(player_id), "guildId": str(guild.id)},
+                                           headers={"Authorization": f"Bearer {key}"}, allow_redirects=False) as response:
+                        if response.status == 404:
+                            return False, False
+                        if response.status == 429:
+                            try:
+                                retry_after = min(300.0, max(DOCK_REQUEST_SPACING, float(response.headers.get("Retry-After", "1.2"))))
+                            except (TypeError, ValueError):
+                                retry_after = DOCK_REQUEST_SPACING
+                            _dock_next_request = max(_dock_next_request, loop.time() + retry_after)
+                            if attempt == 0 and retry_after <= 5:
+                                continue
+                            logging.getLogger("discord.client").warning("Dock communications lookup was rate limited")
+                            return None
+                        if response.status != 200:
+                            logging.getLogger("discord.client").warning("Dock communications lookup returned HTTP %s", response.status)
+                            return None
+                        payload = await response.json(content_type=None)
+                        break
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
         return None
     data = payload.get("data") if isinstance(payload, dict) else None
