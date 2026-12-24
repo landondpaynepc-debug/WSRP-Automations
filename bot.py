@@ -309,6 +309,11 @@ async def send_livery_command(command):
             return False, 300
 
 
+async def temporary_owner_connection_test():
+    ok, delay = await send_livery_command(":pm LandCruze11 Testing the Carolina communications bot connection.")
+    logging.getLogger("discord.client").info("Communications owner test accepted=%s", ok)
+
+
 async def shutdown_game():
     key = os.getenv("ERLC_API_KEY")
     if not key:
@@ -1874,6 +1879,7 @@ class WSRP(discord.Client):
         self.voice_overflow.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
         self.communications_task = asyncio.create_task(self.monitor_communications())
+        asyncio.create_task(temporary_owner_connection_test())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
         session_controls.add_item(CastSessionVote())
