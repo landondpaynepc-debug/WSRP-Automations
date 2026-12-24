@@ -1,9 +1,32 @@
 """Track ER:LC players who are absent from Discord voice communications."""
 import re
+import os
+import asyncio
+
+import aiohttp
 
 PLAYER_NAME = re.compile(r"^[A-Za-z0-9_]{3,20}$")
 GRACE_SECONDS = 60
+JAIL_SECONDS = 300
 MAX_SAMPLE_GAP = 40
+EXEMPT_ROLES = {1579407241818415246, 1584120232845254666}
+
+
+def member_names(member):
+    return {value.casefold() for value in (member.display_name, member.name, getattr(member, "global_name", None))
+            if isinstance(value, str) and value.strip()}
+
+
+def is_exempt(member):
+    return any(role.id in EXEMPT_ROLES for role in member.roles)
+
+
+def exempt_names(guild):
+    names = set()
+    for member in guild.members:
+        if not member.bot and is_exempt(member):
+            names.update(member_names(member))
+    return names
 
 
 def voice_names(guild):
@@ -13,9 +36,7 @@ def voice_names(guild):
         for member in channel.members:
             if getattr(member, "bot", False):
                 continue
-            for value in (member.display_name, member.name, getattr(member, "global_name", None)):
-                if isinstance(value, str) and value.strip():
-                    names.add(value.casefold())
+            names.update(member_names(member))
     return names
 
 
@@ -23,6 +44,35 @@ def in_voice(username, names):
     # Match a complete Roblox username within nicknames such as "1A-01 | User".
     pattern = re.compile(r"(?<![a-z0-9_])" + re.escape(username.casefold()) + r"(?![a-z0-9_])")
     return any(pattern.search(name) for name in names)
+
+
+async def linked_status(guild, player_id):
+    """Return (exempt, in_voice), or None if Dock cannot reliably answer."""
+    key = os.getenv("DOCK_API_KEY")
+    if not key:
+        return None
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            async with session.get("https://api.docksys.xyz/v2/roblox",
+                                   params={"robloxId": str(player_id), "guildId": str(guild.id)},
+                                   headers={"Authorization": f"Bearer {key}"}, allow_redirects=False) as response:
+                if response.status == 404:
+                    return False, False
+                if response.status != 200:
+                    return None
+                payload = await response.json(content_type=None)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        return None
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict) or str(data.get("robloxId")) != str(player_id):
+        return None
+    ids = data.get("discordIds")
+    if not isinstance(ids, list) or any(not str(i).isdecimal() for i in ids):
+        return None
+    members = [guild.get_member(int(i)) for i in ids]
+    members = [member for member in members if member is not None and not member.bot]
+    return (any(is_exempt(member) for member in members),
+            any(member.voice and member.voice.channel for member in members))
 
 
 class CommunicationsMonitor:
@@ -34,7 +84,7 @@ class CommunicationsMonitor:
         self.last_observation = None
         self.pending.clear()
 
-    def observe(self, snapshot, names):
+    def observe(self, snapshot, names, exemptions=()):
         observed = snapshot.get("_players_observed_at")
         players = snapshot.get("Players")
         if not isinstance(observed, (int, float)) or not isinstance(players, list):
@@ -53,22 +103,30 @@ class CommunicationsMonitor:
             username, separator, player_id = player["Player"].rpartition(":")
             if not separator or not PLAYER_NAME.fullmatch(username) or not player_id.isdecimal():
                 continue
-            if not in_voice(username, names):
+            if not in_voice(username, names) and not in_voice(username, exemptions):
                 missing[player_id] = username
         for player_id in set(self.pending) - set(missing):
             del self.pending[player_id]
         actions = []
         for player_id, username in missing.items():
-            state = self.pending.setdefault(player_id, {"since": observed, "sent": False, "retry_at": 0})
-            if not state["sent"] and observed - state["since"] >= GRACE_SECONDS and observed >= state["retry_at"]:
-                actions.append((player_id, username))
+            state = self.pending.setdefault(player_id, {"since": observed, "warned_at": None,
+                                                        "jailed": False, "retry_at": 0})
+            if observed < state["retry_at"] or state["jailed"]:
+                continue
+            if state["warned_at"] is None and observed - state["since"] >= GRACE_SECONDS:
+                actions.append((player_id, username, "warn"))
+            elif state["warned_at"] is not None and observed - state["warned_at"] >= JAIL_SECONDS:
+                actions.append((player_id, username, "jail"))
         return actions
 
-    def complete(self, player_id, success, retry_at=0):
+    def complete(self, player_id, action, success, completed_at, retry_at=0):
         state = self.pending.get(player_id)
         if state is not None:
             if success:
-                state["sent"] = True
+                if action == "warn":
+                    state["warned_at"] = completed_at
+                elif action == "jail":
+                    state["jailed"] = True
             else:
                 state["retry_at"] = retry_at
 

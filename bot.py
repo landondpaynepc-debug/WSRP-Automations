@@ -1788,15 +1788,30 @@ class WSRP(discord.Client):
                         monitor.reset()
                     else:
                         data = await server_snapshot()
-                        actions = monitor.observe(data, communications.voice_names(guild))
+                        actions = monitor.observe(data, communications.voice_names(guild),
+                                                  communications.exempt_names(guild))
                         if actions:
-                            player_id, username = actions[0]
-                            if not communications.in_voice(username, communications.voice_names(guild)):
-                                ok, delay = await send_livery_command(
-                                    f":pm {username} Please join communications, crpnc")
-                                monitor.complete(player_id, ok, time.monotonic() + delay)
+                            player_id, username, action = actions[0]
+                            status = await communications.linked_status(guild, player_id)
+                            now = time.monotonic()
+                            if not self.is_ready() or guild.unavailable or not guild.chunked:
+                                monitor.reset()
+                            elif status is None:
+                                monitor.complete(player_id, action, False, now, now + 60)
+                                log.warning("Dock could not confirm communications exemption for player %s", player_id)
+                            elif (any(status)
+                                  or communications.in_voice(username, communications.voice_names(guild))
+                                  or communications.in_voice(username, communications.exempt_names(guild))):
+                                monitor.pending.pop(player_id, None)
+                            else:
+                                command = (f":pm {username} Please join communications, crpnc. "
+                                           "You have 5 minutes to join or you will be jailed."
+                                           if action == "warn" else f":jail {username}")
+                                ok, delay = await send_livery_command(command)
+                                completed_at = time.monotonic()
+                                monitor.complete(player_id, action, ok, completed_at, completed_at + delay)
                                 if ok:
-                                    logging.getLogger("discord.client").info("Communications reminder accepted for player %s", player_id)
+                                    logging.getLogger("discord.client").info("Communications %s command accepted for player %s", action, player_id)
             except (discord.HTTPException, discord.ClientException, asyncio.TimeoutError):
                 monitor.reset()
                 log.warning("Communications check could not obtain reliable Discord voice data")
