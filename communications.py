@@ -2,6 +2,7 @@
 import re
 import os
 import asyncio
+import logging
 
 import aiohttp
 
@@ -59,15 +60,20 @@ async def linked_status(guild, player_id):
                 if response.status == 404:
                     return False, False
                 if response.status != 200:
+                    logging.getLogger("discord.client").warning("Dock communications lookup returned HTTP %s", response.status)
                     return None
                 payload = await response.json(content_type=None)
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
         return None
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict) or str(data.get("robloxId")) != str(player_id):
+        logging.getLogger("discord.client").warning("Dock communications lookup returned unexpected data: data_type=%s keys=%s id_matches=%s",
+                    type(data).__name__, list(data.keys()) if isinstance(data, dict) else [],
+                    isinstance(data, dict) and str(data.get("robloxId")) == str(player_id))
         return None
     ids = data.get("discordIds")
     if not isinstance(ids, list) or any(not str(i).isdecimal() for i in ids):
+        logging.getLogger("discord.client").warning("Dock communications lookup returned unexpected discordIds: type=%s", type(ids).__name__)
         return None
     members = [guild.get_member(int(i)) for i in ids]
     members = [member for member in members if member is not None and not member.bot]
@@ -129,4 +135,3 @@ class CommunicationsMonitor:
                     state["jailed"] = True
             else:
                 state["retry_at"] = retry_at
-
