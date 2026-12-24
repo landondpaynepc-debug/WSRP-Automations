@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import ipaddress
 import time
 from urllib.parse import quote
 
@@ -104,6 +105,8 @@ session_lock = asyncio.Lock()
 alert_lock = asyncio.Lock()
 session_cache = {}
 next_check = 0.0
+command_auth_retry_at = 0.0
+command_ip_log_at = 0.0
 identity = {}
 tracked_sessions = {}
 publish_lock = asyncio.Lock()
@@ -269,12 +272,15 @@ async def latest_event(channel, commands, after=None):
 
 
 async def send_livery_command(command):
-    """Send one livery-related command and respect ER:LC backoff."""
-    global next_check
+    """Send an ER:LC command and respect rate limits and authorization backoff."""
+    global next_check, command_auth_retry_at, command_ip_log_at
     key = os.getenv("ERLC_API_KEY")
     if not key:
         return False, 300
     async with session_lock:
+        now = time.monotonic()
+        if now < command_auth_retry_at:
+            return False, command_auth_retry_at - now
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as client:
                 async with client.post("https://api.erlc.gg/v2/server/command", headers={"Server-Key": key},
@@ -294,8 +300,20 @@ async def send_livery_command(command):
                         code = detail.get("code") if isinstance(detail, dict) else None
                     except (ValueError, aiohttp.ClientError):
                         code = None
-                    log.warning("ER:LC livery command returned HTTP %s, code %s", response.status, code)
-                    return False, 3600 if response.status == 403 else 300
+                    log.warning("ER:LC remote command returned HTTP %s, code %s", response.status, code)
+                    if response.status == 403 and str(code) == "4000":
+                        command_auth_retry_at = time.monotonic() + 60
+                        if time.monotonic() >= command_ip_log_at:
+                            command_ip_log_at = time.monotonic() + 300
+                            try:
+                                async with client.get("https://checkip.amazonaws.com", allow_redirects=False) as ip_response:
+                                    if ip_response.status == 200:
+                                        address = ipaddress.ip_address((await ip_response.text()).strip())
+                                        log.warning("ER:LC commands need an authorized outbound IP; current observed address: %s", address)
+                            except (aiohttp.ClientError, TimeoutError, ValueError):
+                                log.warning("Could not determine the current ER:LC outbound IP")
+                        return False, 60
+                    return False, 300
         except (aiohttp.ClientError, TimeoutError):
             log.warning("ER:LC livery command could not be confirmed")
             return False, 300
@@ -2303,17 +2321,3 @@ if __name__ == "__main__":
     intents.voice_states = True
     intents.presences = PRESENCE_INTENT_ENABLED
     WSRP(intents=intents, allowed_mentions=NO_PINGS).run(os.environ["DISCORD_TOKEN"])
-
-
-
-
-
-
-
-
-
-
-
-
-
-
