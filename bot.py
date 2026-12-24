@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import hashlib
-import ipaddress
 import time
 from urllib.parse import quote
 
@@ -106,7 +105,6 @@ alert_lock = asyncio.Lock()
 session_cache = {}
 next_check = 0.0
 command_auth_retry_at = 0.0
-command_ip_log_at = 0.0
 identity = {}
 tracked_sessions = {}
 publish_lock = asyncio.Lock()
@@ -271,20 +269,9 @@ async def latest_event(channel, commands, after=None):
     return None, None, []
 
 
-async def report_outbound_ip():
-    try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as client:
-            async with client.get("https://checkip.amazonaws.com", allow_redirects=False) as response:
-                if response.status == 200:
-                    address = ipaddress.ip_address((await response.text()).strip())
-                    log.warning("Current observed outbound IP: %s", address)
-    except (aiohttp.ClientError, TimeoutError, ValueError):
-        log.warning("Could not determine the current outbound IP")
-
-
 async def send_livery_command(command):
     """Send an ER:LC command and respect rate limits and authorization backoff."""
-    global next_check, command_auth_retry_at, command_ip_log_at
+    global next_check, command_auth_retry_at
     key = os.getenv("ERLC_API_KEY")
     if not key:
         return False, 300
@@ -314,15 +301,7 @@ async def send_livery_command(command):
                     log.warning("ER:LC remote command returned HTTP %s, code %s", response.status, code)
                     if response.status == 403 and str(code) == "4000":
                         command_auth_retry_at = time.monotonic() + 60
-                        if time.monotonic() >= command_ip_log_at:
-                            command_ip_log_at = time.monotonic() + 300
-                            try:
-                                async with client.get("https://checkip.amazonaws.com", allow_redirects=False) as ip_response:
-                                    if ip_response.status == 200:
-                                        address = ipaddress.ip_address((await ip_response.text()).strip())
-                                        log.warning("ER:LC commands need an authorized outbound IP; current observed address: %s", address)
-                            except (aiohttp.ClientError, TimeoutError, ValueError):
-                                log.warning("Could not determine the current ER:LC outbound IP")
+                        log.warning("ER:LC remote command authorization failed; check Trusted IP settings")
                         return False, 60
                     return False, 300
         except (aiohttp.ClientError, TimeoutError):
@@ -1823,12 +1802,9 @@ class WSRP(discord.Client):
                         if time.monotonic() - last_diagnostic >= 60:
                             players = data.get("Players")
                             logging.getLogger("discord.client").info(
-                                "Communications monitor: players=%s pending=%s due=%s; pending names=%s",
+                                "Communications monitor: players=%s pending=%s due=%s",
                                 len(players) if isinstance(players, list) else "unavailable",
-                                len(monitor.pending), len(actions),
-                                [p.get("Player", "").rpartition(":")[0] for p in (players or [])
-                                 if isinstance(p, dict) and isinstance(p.get("Player"), str)
-                                 and p["Player"].rpartition(":")[2] in monitor.pending])
+                                len(monitor.pending), len(actions))
                             last_diagnostic = time.monotonic()
                         if actions:
                             player_id, username, action = actions[0]
@@ -1842,11 +1818,6 @@ class WSRP(discord.Client):
                             elif (any(status)
                                   or communications.in_voice(username, communications.voice_names(guild))
                                   or communications.in_voice(username, communications.exempt_names(guild))):
-                                logging.getLogger("discord.client").info(
-                                    "Communications skipped %s: linked exempt=%s linked voice=%s voice-name=%s exempt-name=%s",
-                                    username, status[0], status[1],
-                                    communications.in_voice(username, communications.voice_names(guild)),
-                                    communications.in_voice(username, communications.exempt_names(guild)))
                                 monitor.pending.pop(player_id, None)
                             else:
                                 command = (f":pm {username} Please join communications, crpnc. "
@@ -1856,7 +1827,7 @@ class WSRP(discord.Client):
                                 completed_at = time.monotonic()
                                 monitor.complete(player_id, action, ok, completed_at, completed_at + delay)
                                 if ok:
-                                    logging.getLogger("discord.client").info("Communications %s command accepted for player %s (%s)", action, username, player_id)
+                                    logging.getLogger("discord.client").info("Communications %s command accepted for player %s", action, player_id)
             except (discord.HTTPException, discord.ClientException, asyncio.TimeoutError):
                 monitor.reset()
                 log.warning("Communications check could not obtain reliable Discord voice data")
@@ -1898,7 +1869,6 @@ class WSRP(discord.Client):
         self.voice_overflow.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
         self.communications_task = asyncio.create_task(self.monitor_communications())
-        asyncio.create_task(report_outbound_ip())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
         session_controls.add_item(CastSessionVote())
