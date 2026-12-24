@@ -33,6 +33,7 @@ import session_votes
 import server_logs
 import session_boost
 import purchase_claims
+import communications
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -131,6 +132,8 @@ async def server_snapshot():
                                 log.warning("ER:LC HTTP %s, API code %s", response.status, payload.get("code"))
                             if response.status == 200 and isinstance(payload.get("CurrentPlayers"), int):
                                 data = payload
+                                if isinstance(payload.get("Players"), list):
+                                    data["_players_observed_at"] = now
                                 if isinstance(payload.get("Players"), list) and isinstance(payload.get("Vehicles"), list):
                                     data["_livery_observed_at"] = now
                             elif payload.get("code") == 3002:
@@ -1769,6 +1772,39 @@ class WSRP(discord.Client):
                 monitor.last_observation = None
             await asyncio.sleep(15)
 
+    async def monitor_communications(self):
+        await self.wait_until_ready()
+        monitor = communications.CommunicationsMonitor()
+        log.info("ER:LC communications monitoring started for guild %s", GUILD)
+        while not self.is_closed():
+            try:
+                guild = self.get_guild(GUILD)
+                if not self.is_ready() or guild is None or guild.unavailable:
+                    monitor.reset()
+                else:
+                    if not guild.chunked:
+                        await asyncio.wait_for(guild.chunk(cache=True), timeout=10)
+                    if not guild.chunked:
+                        monitor.reset()
+                    else:
+                        data = await server_snapshot()
+                        actions = monitor.observe(data, communications.voice_names(guild))
+                        if actions:
+                            player_id, username = actions[0]
+                            if not communications.in_voice(username, communications.voice_names(guild)):
+                                ok, delay = await send_livery_command(
+                                    f":pm {username} Please join communications, crpnc")
+                                monitor.complete(player_id, ok, time.monotonic() + delay)
+                                if ok:
+                                    log.info("Communications reminder accepted for player %s", player_id)
+            except (discord.HTTPException, discord.ClientException, asyncio.TimeoutError):
+                monitor.reset()
+                log.warning("Communications check could not obtain reliable Discord voice data")
+            except Exception:
+                monitor.reset()
+                log.exception("ER:LC communications check failed")
+            await asyncio.sleep(15)
+
     async def close(self):
         if getattr(self, "server_logger", None):
             await self.server_logger.stop()
@@ -1778,6 +1814,8 @@ class WSRP(discord.Client):
             await self.giveaway_manager.stop()
         if getattr(self, "livery_task", None):
             self.livery_task.cancel()
+        if getattr(self, "communications_task", None):
+            self.communications_task.cancel()
         if getattr(self, "staff_refresh_task", None):
             self.staff_refresh_task.cancel()
         if getattr(self, "session_task", None):
@@ -1799,6 +1837,7 @@ class WSRP(discord.Client):
         self.voice_overflow = voice_overflow.OverflowManager()
         self.voice_overflow.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
+        self.communications_task = asyncio.create_task(self.monitor_communications())
         self.session_task = asyncio.create_task(self.update_sessions())
         session_controls = discord.ui.View(timeout=None)
         session_controls.add_item(CastSessionVote())
