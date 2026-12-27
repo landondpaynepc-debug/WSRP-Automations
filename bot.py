@@ -219,13 +219,13 @@ class CastSessionVote(discord.ui.Button):
 
 
 def announcement_view(command, voters=(), *, member_ids=(), closed=False):
-    card = discord.ui.Container(accent_colour=0xC32231 if command == "$ssd" else None)
+    card = discord.ui.Container()
     card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
         SESSION_ART[command], description={"$ssu": "Carolina Roleplay Server Start Up", "$ssv": "Carolina Roleplay Server Vote", "$ssd": "Carolina Roleplay Server Shutdown"}[command]
     )))
     card.add_item(discord.ui.Separator())
     if command == "$ssd":
-        card.add_item(discord.ui.TextDisplay("**🚫 Session Shutdown**\nThe session is closed. Do not join until the next session."))
+        card.add_item(discord.ui.TextDisplay("**<:Offline:1586669562940620864> Session Shutdown**\nThe session is closed. Do not join until the next session."))
     elif command == "$ssu":
         pings = ["@here", *(f"<@&{i}>" for i in VOTE_PING_ROLES), *(f"<@{i}>" for i in member_ids)]
         card.add_item(discord.ui.TextDisplay(" ".join(pings)))
@@ -1731,14 +1731,20 @@ class WSRP(discord.Client):
                             continue
                         notes = [item for item in texts if item.content.startswith(("Staff: ER:LC", "Staff: the ER:LC"))]
                         old_controller = any("🎮" in item.content for item in texts)
+                        old_shutdown = event == "$ssd" and any("🚫 Session Shutdown" in item.content for item in texts)
+                        containers = [item for item in view.walk_children() if isinstance(item, discord.ui.Container)]
+                        has_accent = any(item.accent_colour is not None for item in containers)
                         asset = SESSION_ART[event]
                         filename = "wsrp-" + asset.split("/")[-2] + ".png"
-                        if notes or old_controller or not any(file.filename == filename for file in post.attachments):
+                        if notes or old_controller or old_shutdown or has_accent or not any(file.filename == filename for file in post.attachments):
                             for item in notes:
                                 item.parent.remove_item(item)
                             for item in texts:
                                 item.content = item.content.replace("Wisconsin State Roleplay", "Carolina Roleplay").replace(
-                                    "🎮", "<:pastelwhitegamecontroller:1584361529447551186>")
+                                    "🎮", "<:pastelwhitegamecontroller:1584361529447551186>").replace(
+                                    "🚫 Session Shutdown", "<:Offline:1586669562940620864> Session Shutdown")
+                            for item in containers:
+                                item.accent_colour = None
                             gallery.items = [discord.MediaGalleryItem(asset, description="Carolina Roleplay session announcement")]
                             view.stop()
                             await deliver_panel(post, view=view, allowed_mentions=NO_PINGS)
