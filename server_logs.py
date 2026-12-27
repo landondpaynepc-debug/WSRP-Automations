@@ -9,6 +9,13 @@ GUILD_ID = 1579407108598669435
 LOG_CHANNEL_ID = 1584372743149981726
 NO_PINGS = discord.AllowedMentions.none()
 log = logging.getLogger("discord.client")
+ENABLED_EVENTS = {
+    "message", "raw_message_delete", "raw_message_edit", "raw_bulk_message_delete",
+    "member_join", "raw_member_remove", "member_update", "member_ban", "member_unban",
+    "voice_state_update", "interaction", "guild_channel_create", "guild_channel_delete",
+    "guild_channel_update", "guild_role_create", "guild_role_delete", "guild_role_update",
+    "guild_emojis_update",
+}
 
 
 def user(value):
@@ -75,19 +82,41 @@ def changes(before, after, names):
     return "\n".join(result)
 
 
+def emoji_records(guild, before, after):
+    if guild.id != GUILD_ID:
+        return []
+    old = {emoji.id: emoji for emoji in before}
+    new = {emoji.id: emoji for emoji in after}
+    records = []
+    for emoji_id in sorted(new.keys() - old.keys()):
+        emoji = new[emoji_id]
+        records.append(("Emoji created", f"**Emoji:** {text(emoji, 150)} (`{emoji_id}`)"))
+    for emoji_id in sorted(old.keys() - new.keys()):
+        emoji = old[emoji_id]
+        records.append(("Emoji deleted", f"**Name:** {text(emoji.name, 150)} (`{emoji_id}`)"))
+    for emoji_id in sorted(old.keys() & new.keys()):
+        before_emoji, after_emoji = old[emoji_id], new[emoji_id]
+        detail = changes(before_emoji, after_emoji, (("Name", "name"), ("Available", "available"),
+                          ("Roles", "roles"), ("Animated", "animated")))
+        if detail:
+            records.append(("Emoji updated", f"**Emoji:** {text(after_emoji, 150)} (`{emoji_id}`)\n{detail}"))
+    return records
+
+
 def render(event, args, client_user_id):
     """Return a log record for known guild events, excluding other servers and DMs."""
+    if event not in ENABLED_EVENTS:
+        return None
     if event == "message":
         message = args[0]
         if getattr(getattr(message, "guild", None), "id", None) != GUILD_ID:
             return None
-        if message.channel.id == LOG_CHANNEL_ID and message.author.id == client_user_id:
+        if getattr(message.author, "bot", False) or not (message.content or "").strip().startswith("$"):
             return None
         body = (f"**User:** {user(message.author)}\n**Channel:** {channel(message.channel)}\n"
-                f"**Message:** {text(message.content or '[No text]', 1500)}\n"
-                f"**Attachments:** {files(message.attachments)}\n**Embeds:** {rich_embeds(message.embeds)}\n"
+                f"**Command:** {text(message.content, 1500)}\n"
                 f"[Jump to message]({message.jump_url})")
-        return "Message sent", body
+        return "Command used", body
 
     if event in {"raw_message_delete", "raw_message_edit", "raw_bulk_message_delete"}:
         raw = args[0]
@@ -96,11 +125,12 @@ def render(event, args, client_user_id):
         if event == "raw_bulk_message_delete":
             return "Messages bulk deleted", f"**Channel:** {channel(raw.channel_id)}\n**Count:** {len(raw.message_ids)}\n**Message IDs:** {text(', '.join(map(str, raw.message_ids)), 1200)}"
         cached = getattr(raw, "cached_message", None)
-        data = getattr(raw, "data", {})
+        data = getattr(raw, "data", None) or {}
         # Do not create recursive records when the bot's own log posts are deleted.
         author_id = getattr(getattr(cached, "author", None), "id", None)
         if not author_id and isinstance(data.get("author"), dict):
-            author_id = int(data["author"].get("id", 0)) or None
+            raw_author_id = data["author"].get("id")
+            author_id = int(raw_author_id) if str(raw_author_id).isdigit() else None
         if raw.channel_id == LOG_CHANNEL_ID and author_id == client_user_id:
             return None
         heading = "Message deleted" if event == "raw_message_delete" else "Message edited"
@@ -167,10 +197,12 @@ def render(event, args, client_user_id):
         member, before, after = args
         if member.guild.id != GUILD_ID:
             return None
-        detail = changes(before, after, (("Channel", "channel"), ("Muted", "mute"), ("Deafened", "deaf"),
-            ("Self muted", "self_mute"), ("Self deafened", "self_deaf"), ("Streaming", "self_stream"),
-            ("Camera", "self_video"), ("Stage suppressed", "suppress")))
-        return ("Voice state changed", f"**User:** {user(member)}\n{detail}") if detail else None
+        if before.channel == after.channel:
+            return None
+        title = "Voice channel switched" if before.channel and after.channel else (
+            "Voice channel joined" if after.channel else "Voice channel left")
+        return title, (f"**User:** {user(member)}\n**Before:** {channel(before.channel)}\n"
+                       f"**After:** {channel(after.channel)}")
 
     if event in {"member_ban", "member_unban"}:
         guild, member = args
@@ -193,12 +225,12 @@ def render(event, args, client_user_id):
 
     if event == "interaction":
         interaction = args[0]
-        if interaction.guild_id != GUILD_ID or interaction.type == discord.InteractionType.autocomplete:
+        if interaction.guild_id != GUILD_ID or interaction.type != discord.InteractionType.application_command:
             return None
         data = interaction.data or {}
         info = data.get("name") or data.get("custom_id") or str(interaction.type)
-        return ("Interaction", f"**User:** {user(interaction.user)}\n**Channel:** {channel(interaction.channel_id)}\n"
-                f"**Action:** {text(info, 300)}\n**Details:** {text(data.get('options') or data.get('components') or 'None', 1200)}")
+        return ("Command used", f"**User:** {user(interaction.user)}\n**Channel:** {channel(interaction.channel_id)}\n"
+                f"**Command:** /{text(info, 300)}\n**Options:** {text(data.get('options') or 'None', 1200)}")
 
     if event in {"guild_channel_create", "guild_channel_delete", "guild_channel_update",
                  "thread_create", "thread_delete", "thread_update",
@@ -214,6 +246,7 @@ def render(event, args, client_user_id):
             return None
         detail = changes(args[0], obj, (("Name", "name"), ("Topic", "topic"), ("Position", "position"),
                          ("Permissions", "permissions"), ("Overrides", "overwrites"), ("Category", "category"),
+                         ("Color", "colour"), ("Displayed separately", "hoist"), ("Mentionable", "mentionable"),
                          ("Locked", "locked"), ("Archived", "archived"), ("Enabled", "enabled"),
                          ("Status", "status"), ("Description", "description"))) if len(args) == 2 else ""
         return event.replace("_", " ").title(), f"**Object:** {text(obj, 250)} (`{getattr(obj, 'id', 'unknown')}`)\n{detail}"
@@ -313,17 +346,17 @@ class ServerLogger:
         if self.stopped:
             return
         try:
-            if event == "user_update":
-                guild = self.client.get_guild(GUILD_ID)
-                if guild is None or guild.get_member(args[1].id) is None:
-                    return
-            record = render(event, args, getattr(self.client.user, "id", None))
-            if not record:
+            if event == "guild_emojis_update":
+                records = emoji_records(*args)
+            else:
+                record = render(event, args, getattr(self.client.user, "id", None))
+                records = [record] if record else []
+            if not records:
                 return
-            title, body = record
-            embed = discord.Embed(title=text(title, 256), description=text(body, 3500),
-                                  timestamp=datetime.now(timezone.utc))
-            self.queue.put_nowait(embed)
+            for title, body in records:
+                embed = discord.Embed(title=text(title, 256), description=text(body, 3500),
+                                      timestamp=datetime.now(timezone.utc))
+                self.queue.put_nowait(embed)
             if event == "raw_bulk_message_delete":
                 for message in getattr(args[0], "cached_messages", []):
                     if message.channel.id == LOG_CHANNEL_ID and message.author.id == getattr(self.client.user, "id", None):
@@ -383,4 +416,3 @@ class ServerLogger:
                 log.warning("Some Discord logs remained unsent during shutdown")
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
-
