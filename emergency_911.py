@@ -124,6 +124,12 @@ class DispatchConnection:
                         raise RuntimeError("The 911 dispatch destination is not a voice channel")
                     async with self.voice_lock:
                         voice = guild.voice_client
+                        bot_member = getattr(guild, "me", None)
+                        # A transport can report connected after Discord has
+                        # already removed the bot from voice. Recover it.
+                        if voice and voice.is_connected() and bot_member is not None and bot_member.voice is None:
+                            await voice.disconnect(force=True)
+                            voice = None
                         if voice and voice.is_connected():
                             if (voice.channel is None or voice.channel.id != channel.id) and not voice.is_playing() and not voice.is_paused():
                                 await voice.move_to(channel)
@@ -132,7 +138,7 @@ class DispatchConnection:
                                 await voice.disconnect(force=True)
                             await channel.connect(timeout=20, reconnect=False, self_deaf=True)
                             logging.getLogger("discord.client").info("Connected to 911 dispatch voice channel %s", channel.id)
-            except (discord.DiscordException, asyncio.TimeoutError, RuntimeError, OSError):
+            except Exception:
                 log.exception("Could not maintain the 911 dispatch voice connection")
             await asyncio.sleep(20)
 

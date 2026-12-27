@@ -2182,6 +2182,12 @@ class WSRP(discord.Client):
         if after_channel_id != FACULTY_TEAM_CHANNEL or before_channel_id == FACULTY_TEAM_CHANNEL:
             return
 
+        # Discord permits only one voice connection per bot in a server. Keep
+        # dispatch continuously available rather than moving away for greetings.
+        if getattr(self, "dispatch_connection", None) is not None:
+            log.info("Faculty voice greeting skipped while 911 dispatch is active")
+            return
+
         channel = member.guild.get_channel(FACULTY_TEAM_CHANNEL)
         if channel is None:
             try:
