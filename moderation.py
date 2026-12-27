@@ -2,6 +2,7 @@ import re
 from datetime import timedelta
 
 import discord
+import text_channel_lock
 
 from verification import LEDGER_TOPIC
 
@@ -13,6 +14,8 @@ ACTIONS = {
     "$ban": ("ban_members", "@member <reason>", "Ban a current member and preserve message history."),
     "$unban": ("ban_members", "user_id <reason>", "Allow a banned user to rejoin."),
     "$purge": ("manage_messages", "count", "Clear up to 100 recent messages. Pinned messages and interactive panels are preserved."),
+    "$lock": ("manage_channels", "", "Prevent members from sending messages in this channel until it is unlocked."),
+    "$unlock": ("manage_channels", "", "Restore this channel's previous message permissions."),
 }
 COMMANDS = set(ACTIONS) | {"$cmds", "$commands", "$say"}
 BAN_COMMANDS = {"$ban", "$unban"}
@@ -45,8 +48,8 @@ def user_id(value):
 
 
 def permissions(message, member, permission):
-    permissions = message.channel.permissions_for(member) if permission == "manage_messages" else member.guild_permissions
-    return getattr(permissions, permission)
+    permissions = message.channel.permissions_for(member) if permission in ("manage_messages", "manage_channels") else member.guild_permissions
+    return getattr(permissions, permission, False)
 
 
 def help_panel(message):
@@ -84,6 +87,19 @@ def help_panel(message):
 
 async def execute(message, name, args):
     guild = message.guild
+    if name in ("$lock", "$unlock"):
+        if args:
+            raise UsageError(f"Use `{name}` in the channel you want to {'lock' if name == '$lock' else 'unlock'}.")
+        try:
+            if name == "$lock":
+                await text_channel_lock.lock(message.channel, message.author)
+                return "Channel locked. Members can still view it. Staff who locked it can unlock it with `$unlock`."
+            await text_channel_lock.unlock(message.channel, message.author)
+            return "Channel unlocked; previous message permissions restored."
+        except ValueError as exc:
+            raise UsageError(str(exc)) from exc
+        except OSError as exc:
+            raise UsageError("I couldn't safely save or restore the channel permissions. Please contact an administrator.") from exc
     if name == "$purge":
         if (getattr(message.channel, "topic", None) or "") == LEDGER_TOPIC:
             raise UsageError("Verification records are protected from bulk deletion.")
@@ -164,8 +180,7 @@ async def handle(message, staff):
     except discord.NotFound:
         result = "Discord could not find that member or ban."
     except discord.Forbidden:
-        result = "Discord denied this action. Check the bot’s permissions and role position."
+        result = "Discord denied this action. Check the bot’s permissions and role position. If a lock was only partly applied, run `$unlock` to restore it."
     except discord.HTTPException:
         result = "Discord could not confirm this action. Check the channel or audit log before retrying."
     await message.channel.send(result, allowed_mentions=discord.AllowedMentions.none(), delete_after=15)
-

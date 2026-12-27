@@ -17,7 +17,7 @@ NO_PINGS = discord.AllowedMentions.none()
 
 
 def make_report(caller, caller_name, incident, location, description, hazards):
-    embed = discord.Embed(title="911 Call | Carolina Roleplay", colour=0xC72C41,
+    embed = discord.Embed(title="911 Call | Carolina Roleplay",
                           description="A new roleplay emergency call has been received.",
                           timestamp=discord.utils.utcnow())
     embed.add_field(name="Reported by", value=caller.mention, inline=True)
@@ -198,7 +198,14 @@ class CallForm(discord.ui.Modal, title="Carolina Roleplay | 911 Call"):
             pending = interaction.client.emergency_announcements = set()
         pending.add(task)
         task.add_done_callback(pending.discard)
-        await interaction.followup.send("Your 911 call was submitted. A voice announcement is queued for dispatch.", ephemeral=True)
+        try:
+            receipt = embed.copy()
+            receipt.title = "Your 911 Call Receipt | Carolina Roleplay"
+            await interaction.user.send(embed=receipt, allowed_mentions=NO_PINGS)
+            receipt_status = "I also sent you a receipt by DM."
+        except discord.HTTPException:
+            receipt_status = "I couldn't send your DM receipt; check your Discord DM settings."
+        await interaction.followup.send(f"Your 911 call was submitted. A voice announcement is queued for dispatch. {receipt_status}", ephemeral=True)
 
 
 def command_callback(voice_lock):
