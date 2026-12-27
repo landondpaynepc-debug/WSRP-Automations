@@ -48,6 +48,19 @@ def giveaway_text(item):
     return f"## {discord.utils.escape_markdown(item['prize'])}\n<@&{GIVEAWAY_ROLE}>\n\n{description}"
 
 
+async def announce_winners(post, item):
+    winners = item.get("winners", [])
+    prize = discord.utils.escape_mentions(discord.utils.escape_markdown(item["prize"]))
+    if winners:
+        names = ", ".join(f"<@{user_id}>" for user_id in winners)
+        text = f"🎉 Congratulations {names}! You won **{prize}**! Please contact the giveaway host to claim your prize."
+    else:
+        text = f"The **{prize}** giveaway has ended with no entries, so no winner was selected."
+    await post.reply(text, mention_author=False,
+                     allowed_mentions=discord.AllowedMentions(everyone=False, roles=False,
+                         users=[discord.Object(id=user_id) for user_id in winners], replied_user=False))
+
+
 class EnterButton(discord.ui.Button):
     def __init__(self, manager, giveaway_id, *, disabled=False):
         super().__init__(label="Enter", emoji="🎉", style=discord.ButtonStyle.secondary,
@@ -248,6 +261,10 @@ class GiveawayManager:
                         else:
                             post = await channel.fetch_message(item["message_id"])
                             await update_post(post, self, giveaway_id, item)
+                            if not item.get("announcement_sent"):
+                                await announce_winners(post, item)
+                                item["announcement_sent"] = True
+                                self.save()
                             item["display_closed"] = True
                             try:
                                 self.save()
@@ -267,4 +284,3 @@ class GiveawayManager:
                     except (discord.HTTPException, OSError):
                         log.exception("Could not finish giveaway %s; retrying", giveaway_id)
             await asyncio.sleep(60)
-
