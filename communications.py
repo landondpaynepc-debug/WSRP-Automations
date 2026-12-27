@@ -47,9 +47,9 @@ def voice_names(guild):
 
 
 def in_voice(username, names):
-    # Match a complete Roblox username within nicknames such as "1A-01 | User".
-    pattern = re.compile(r"(?<![a-z0-9_])" + re.escape(username.casefold()) + r"(?![a-z0-9_])")
-    return any(pattern.search(name) for name in names)
+    # The Roblox username may appear anywhere within a longer server nickname.
+    username = username.casefold()
+    return bool(username) and any(username in name for name in names)
 
 
 async def linked_status(guild, player_id):

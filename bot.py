@@ -34,6 +34,7 @@ import server_logs
 import session_boost
 import purchase_claims
 import communications
+import emergency_911
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -1824,8 +1825,8 @@ class WSRP(discord.Client):
                                 logging.getLogger("discord.client").info(
                                     "Communications check skipped player %s: exempt or in voice", player_id)
                             else:
-                                command = (f":pm {username} Please join communications, crpnc. "
-                                           "You have 5 minutes to join or you will be jailed."
+                                command = (f":pm {username} Please join voice chat. Code: crpnc. "
+                                           "You have 5 minutes to join."
                                            if action == "warn" else f":jail {username}")
                                 ok, delay = await send_livery_command(command)
                                 completed_at = time.monotonic()
@@ -1842,6 +1843,8 @@ class WSRP(discord.Client):
             await asyncio.sleep(15)
 
     async def close(self):
+        if getattr(self, "dispatch_connection", None):
+            await self.dispatch_connection.stop()
         if getattr(self, "server_logger", None):
             await self.server_logger.stop()
         if getattr(self, "poll_manager", None):
@@ -1866,6 +1869,9 @@ class WSRP(discord.Client):
         self.command_tree = StaffCommandTree(self)
         await membercount.register_global(self, self.command_tree, GUILD)
         await staff_commands.register(self, self.command_tree)
+        await emergency_911.register(self, self.command_tree, faculty_voice_lock)
+        self.dispatch_connection = emergency_911.DispatchConnection(self, faculty_voice_lock)
+        self.dispatch_connection.start()
         self.poll_manager = polls.PollManager(self)
         self.poll_manager.start()
         self.giveaway_manager = giveaways.GiveawayManager(self)
@@ -2199,16 +2205,18 @@ class WSRP(discord.Client):
         async with faculty_voice_lock:
             voice_client = member.guild.voice_client
             should_disconnect = False
+            previous_voice_channel = None
             try:
                 audio_bytes = await faculty_prompt_audio(member.display_name or member.name)
                 if voice_client and voice_client.is_connected():
                     if voice_client.is_playing():
                         return
                     if voice_client.channel.id != channel.id:
+                        previous_voice_channel = voice_client.channel
                         await voice_client.move_to(channel)
                 else:
                     voice_client = await channel.connect(timeout=20, reconnect=False, self_deaf=True)
-                should_disconnect = True
+                    should_disconnect = True
                 bot_voice_state = bot_member.voice if bot_member else None
                 log.warning(
                     "Faculty voice state after connect: muted=%s self_muted=%s deafened=%s self_deafened=%s audio_bytes=%s",
@@ -2260,13 +2268,16 @@ class WSRP(discord.Client):
             except Exception:
                 log.exception("Could not play the Faculty Team voice greeting")
             finally:
-                if should_disconnect and voice_client and voice_client.is_connected():
+                if voice_client and voice_client.is_connected() and (should_disconnect or previous_voice_channel):
                     if voice_client.is_playing():
                         voice_client.stop()
                     try:
-                        await voice_client.disconnect(force=True)
+                        if should_disconnect:
+                            await voice_client.disconnect(force=True)
+                        elif previous_voice_channel is not None:
+                            await voice_client.move_to(previous_voice_channel)
                     except discord.HTTPException:
-                        log.exception("Could not disconnect from Faculty Team voice channel %s",
+                        log.exception("Could not restore voice connection after Faculty Team greeting %s",
                                       FACULTY_TEAM_CHANNEL)
 
     async def on_member_join(self, member):
