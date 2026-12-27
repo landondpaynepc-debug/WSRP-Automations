@@ -1278,6 +1278,34 @@ def ticket_state(channel):
         return int(parts[1]), parts[2]
 
 
+async def rename_ticket(message):
+    channel = message.channel
+    state = ticket_state(channel)
+    staff_roles = STAFF_COMMAND_ROLES | {team[1] for team in TEAMS.values()}
+    if not is_staff(message.author, staff_roles):
+        return
+    if not state or not isinstance(channel, discord.TextChannel):
+        await channel.send("Use `$rename <new name>` inside an open ticket.", allowed_mentions=NO_PINGS, delete_after=15)
+        return
+    parts = message.content.strip().split(None, 1)
+    new_name = re.sub(r"\s+", "-", parts[1].strip().lower()) if len(parts) == 2 else ""
+    if not new_name or len(new_name) > 100 or not re.fullmatch(r"[\w-]+", new_name):
+        await channel.send("Use `$rename <new name>` with letters, numbers, spaces, hyphens or underscores (up to 100 characters).",
+                           allowed_mentions=NO_PINGS, delete_after=15)
+        return
+    if not channel.permissions_for(message.guild.me).manage_channels:
+        await channel.send("I need Manage Channels permission in this ticket to rename it.", allowed_mentions=NO_PINGS, delete_after=15)
+        return
+    try:
+        await channel.edit(name=new_name, reason=f"Ticket renamed by {message.author.id}")
+        await channel.send(f"Ticket renamed to **{discord.utils.escape_markdown(new_name)}**.",
+                           allowed_mentions=NO_PINGS, delete_after=15)
+    except discord.Forbidden:
+        await channel.send("Discord denied the rename. Please check my Manage Channels permission.", allowed_mentions=NO_PINGS, delete_after=15)
+    except discord.HTTPException:
+        await channel.send("Discord couldn't rename this ticket. Please try again later.", allowed_mentions=NO_PINGS, delete_after=15)
+
+
 def destination_team(key, step):
     index = LEVELS.index(key) + step
     return LEVELS[index] if 0 <= index < len(LEVELS) else None
@@ -1956,7 +1984,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway", "$boost"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway", "$boost", "$rename"}
         )
         if not recognized:
             return
@@ -1972,6 +2000,9 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
+        if command.split(None, 1)[0] == "$rename":
+            await rename_ticket(message)
+            return
         if command == "$boost":
             if not is_staff(message.author, STAFF_COMMAND_ROLES):
                 return

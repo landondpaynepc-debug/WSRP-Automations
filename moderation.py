@@ -65,6 +65,7 @@ def help_panel(message):
         "**$whitelisted**\nPost the unwhitelisted personnel regulations panel.",
         "**$avora**\nPost the Avora CAD panel and link.",
         "**$giveaway <duration> <winners> <prize>**\nStart a giveaway. Example: `$giveaway 7d 1 10k Robux`.",
+        "**$rename <new name>**\nRename the open ticket you are viewing.",
     ]
     for name, (permission, syntax, description) in ACTIONS.items():
         if (name not in BAN_COMMANDS or can_use_ban_commands(message.author)) and permissions(message, message.author, permission):
