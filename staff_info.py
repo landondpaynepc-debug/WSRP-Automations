@@ -3,6 +3,7 @@ import discord
 
 BANNER = "https://raw.githubusercontent.com/landondpaynepc-debug/WSRP-Automations/main/assets/crp-staff-info.png"
 SESSION_LINK = "https://discord.com/channels/1579407108598669435/1579409279394521178"
+MELONEY_LINK = "https://melon.ly/join/NRRYBJ"
 
 
 def panel():
@@ -12,7 +13,11 @@ def panel():
         discord.ui.Separator(),
         discord.ui.TextDisplay(
             "## Staff Information\n"
-            "**Meloney code:** `NRRYBJ`\n\n"
+            f"**Meloney:** [Join here]({MELONEY_LINK}) · Code: `NRRYBJ`\n\n"
+            "### Staff Quota\n"
+            "**Required hours:** 5 hours per week\n"
+            "**Quota reset:** Every Sunday\n\n"
+            "**Session times:** 4 PM CST, 6 PM CST, and 8 PM CST\n\n"
             "### Session Commands\n"
             "**Session Shut Down:** `$ssd`\n"
             "**Session Vote:** `$ssv`\n"
@@ -40,4 +45,3 @@ def panel():
         discord.ui.TextDisplay("-# Carolina Roleplay | Staff Information"),
     ))
     return view
-
