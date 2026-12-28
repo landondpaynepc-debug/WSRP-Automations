@@ -35,6 +35,7 @@ import session_boost
 import purchase_claims
 import communications
 import emergency_911
+import priority
 from livery import LiveryMonitor
 from verification import NEW_MEMBER, VerificationError, VerificationPanel, records, roblox, verification_command, refresh_verification_banner, deliver_panel
 
@@ -1877,6 +1878,8 @@ class WSRP(discord.Client):
             await asyncio.sleep(15)
 
     async def close(self):
+        if getattr(self, "priority_manager", None):
+            await self.priority_manager.stop()
         if getattr(self, "dispatch_connection", None):
             await self.dispatch_connection.stop()
         if getattr(self, "server_logger", None):
@@ -1910,6 +1913,8 @@ class WSRP(discord.Client):
         self.poll_manager.start()
         self.giveaway_manager = giveaways.GiveawayManager(self)
         self.giveaway_manager.start()
+        self.priority_manager = priority.PriorityManager(self, send_livery_command)
+        self.priority_manager.start()
         self.voice_overflow = voice_overflow.OverflowManager()
         self.voice_overflow.start()
         self.livery_task = asyncio.create_task(self.monitor_liveries())
@@ -1990,7 +1995,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway", "$boost", "$rename"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway", "$boost", "$rename", "!prio", "$prio"}
         )
         if not recognized:
             return
@@ -2006,6 +2011,18 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
+        if command in ("!prio", "$prio"):
+            if not is_staff(message.author, STAFF_COMMAND_ROLES | {team[1] for team in TEAMS.values()}):
+                return
+            if not self.priority_manager.available:
+                await message.channel.send("Priority storage is unavailable. Please contact an administrator.", allowed_mentions=NO_PINGS, delete_after=20)
+                return
+            try:
+                await self.priority_manager.publish(message.channel)
+            except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+                log.exception("Could not post the priority panel")
+                await message.channel.send("I couldn't post the priority panel. Please check my permissions and banner availability.", allowed_mentions=NO_PINGS, delete_after=20)
+            return
         if command.split(None, 1)[0] == "$rename":
             await rename_ticket(message)
             return
