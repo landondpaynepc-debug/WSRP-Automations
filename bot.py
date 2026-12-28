@@ -1995,7 +1995,7 @@ class WSRP(discord.Client):
             name in moderation.COMMANDS or name in global_moderation.GLOBAL_COMMANDS
             or name in SESSION_ART
             or name in {"$svv", "$verify", "$sessioninfo", "$assistance", "$department",
-                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway", "$boost", "$rename", "!prio", "$prio"}
+                        "$dashboard", "$boutique", "$whitelisted", "$career", "$poll", "$avora", "$giveaway", "$boost", "$rename", "$prio"}
         )
         if not recognized:
             return
@@ -2011,7 +2011,7 @@ class WSRP(discord.Client):
 
     async def process_command(self, message):
         command = message.content.strip().lower()
-        if command in ("!prio", "$prio"):
+        if command == "$prio":
             if not is_staff(message.author, STAFF_COMMAND_ROLES | {team[1] for team in TEAMS.values()}):
                 return
             if not self.priority_manager.available:

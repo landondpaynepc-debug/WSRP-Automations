@@ -112,7 +112,7 @@ def render(event, args, client_user_id):
         if getattr(getattr(message, "guild", None), "id", None) != GUILD_ID:
             return None
         content = (message.content or "").strip()
-        if getattr(message.author, "bot", False) or not (content.startswith("$") or content.lower().split(None, 1)[:1] == ["!prio"]):
+        if getattr(message.author, "bot", False) or not content.startswith("$"):
             return None
         body = (f"**User:** {user(message.author)}\n**Channel:** {channel(message.channel)}\n"
                 f"**Command:** {text(message.content, 1500)}\n"
