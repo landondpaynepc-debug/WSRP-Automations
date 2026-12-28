@@ -50,8 +50,9 @@ class PriorityPanel(discord.ui.LayoutView):
         reg_text = (f"{OFFLINE} **Priority Status: Active**\n**Current priority:** `{safe(regular['username'], 30)}`\n"
                     f"**Scene:** {safe(regular['scene'], 100)}\n**Estimated end:** <t:{int(regular['ends_at'])}:R>"
                     if regular else f"{ONLINE} **Priority Status: Available**\nNo regular priority is active.")
-        bypass_text = (f"{OFFLINE} **Bypass Status: Active**\n`{safe(bypass['username'], 30)}` is allowed priority."
-                       if bypass else f"{ONLINE} **Bypass Status: Available**\nOne bypass slot is available for eligible members.")
+        bypass_text = (f"{OFFLINE} **Bypass Status: Active**\n`{safe(bypass['username'], 30)}` is allowed priority.\n"
+                       "Ends when the current or next regular priority finishes."
+                       if bypass else f"{ONLINE} **Bypass Status: Available**\nOne bypass slot is available for eligible members. It ends when the regular priority finishes.")
         card = discord.ui.Container(
             discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://carolina-priority-banner.webp", description="Carolina Roleplay Priority")),
             discord.ui.Separator(),
@@ -65,7 +66,6 @@ class PriorityPanel(discord.ui.LayoutView):
                 PanelButton("Request Priority", "carolina:priority:request:v1", "request"),
                 PanelButton("Priority Queue", "carolina:priority:queue:v1", "queue"),
                 PanelButton("Log Bypass", "carolina:priority:bypass:v1", "bypass"),
-                PanelButton("End Bypass", "carolina:priority:end-bypass:v1", "end"),
             ),
             discord.ui.TextDisplay("-# Carolina Roleplay | Priority System"),
         )
@@ -89,8 +89,6 @@ class PanelButton(discord.ui.Button):
             if len(pending) > 20:
                 body += f"\nAnd {len(pending) - 20} more."
             return await interaction.response.send_message(f"**Priority Queue**\n{body}", ephemeral=True, allowed_mentions=NO_PINGS)
-        if self.action == "end":
-            return await manager.end_bypass(interaction)
         if self.action == "bypass" and not has_role(interaction.user, BYPASS_ROLES):
             return await interaction.response.send_message("You need an eligible bypass role to use this option.", ephemeral=True)
         view = discord.ui.View(timeout=300)
@@ -298,23 +296,6 @@ class PriorityManager:
                 self.state["bypass"] = None
                 return await interaction.followup.send("I couldn't save the bypass. Please contact staff.", ephemeral=True)
         await interaction.followup.send(f"Bypass logged. `{safe(username, 30)}` is allowed priority.", ephemeral=True)
-        await self.refresh_panels()
-
-    async def end_bypass(self, interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        async with self.lock:
-            bypass = self.state.get("bypass")
-            if not bypass:
-                return await interaction.followup.send("There is no active bypass.", ephemeral=True)
-            if interaction.user.id != bypass["user_id"] and not has_role(interaction.user, {REVIEW_ROLE}):
-                return await interaction.followup.send("Only the bypass holder or priority staff can end it.", ephemeral=True)
-            self.state["bypass"] = None
-            try:
-                self.save()
-            except OSError:
-                self.state["bypass"] = bypass
-                return await interaction.followup.send("I couldn't save that change. Please contact staff.", ephemeral=True)
-        await interaction.followup.send("The bypass priority has ended.", ephemeral=True)
         await self.refresh_panels()
 
     async def review(self, interaction, request_id, approve):
